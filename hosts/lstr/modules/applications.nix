@@ -5,6 +5,7 @@
     ...
   }: {
     environment.systemPackages = with pkgs; [
+      ungoogled-chromium # used for development only
       keepassxc
       mumble
       godot
