@@ -1,4 +1,4 @@
-{...}: {
+{inputs, ...}: {
   flake.nixosModules.lstr-applications = {
     pkgs,
     pkgs-unstable,
@@ -11,6 +11,7 @@
       godot
       rnote
 
+      (import inputs.nixpkgs-otelite {inherit (pkgs) system;}).otelite
       pkgs-unstable.glab
       nmap
       sqlite
