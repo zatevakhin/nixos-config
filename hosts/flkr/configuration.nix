@@ -27,7 +27,11 @@
     # NVIDIA 595.71.05 fails to build against 7.2; use the newest supported LTS.
     boot.kernelPackages = pkgs.linuxPackages_6_18;
 
-    environment.systemPackages = [pkgs-unstable.glab];
+    boot.extraModprobeConfig = ''
+      options cfg80211 ieee80211_regdom=PT
+    '';
+
+    environment.systemPackages = [pkgs-unstable.glab pkgs.iw];
 
     # SSH logins do not inherit GNOME's SSH_AUTH_SOCK; prefer its loaded GCR agent.
     environment.extraInit = lib.mkAfter ''
