@@ -269,11 +269,11 @@
     "notsecrets": {
       "flake": false,
       "locked": {
-        "lastModified": 1791081015,
-        "narHash": "sha256-yJ1o0HwoJjvyTCyvXSMtLTYnZfsYCFF4bXwaJ3G9mMk=",
+        "lastModified": 1796318428,
+        "narHash": "sha256-YykcNTESar2RGP2KeW1eO8XUCbi54tQxKZ1oaXqxALc=",
         "ref": "refs/heads/main",
-        "rev": "1e09e3b119a73f9e210ee2cf90cd896f9182d4f7",
-        "revCount": 10,
+        "rev": "3ae063d90889c34b261d4ae565258e9c030d8834",
+        "revCount": 11,
         "type": "git",
         "url": "ssh://git@forgejo.homeworld.lan:2222/zatevakhin/nixos-notsecrets.git"
       },
