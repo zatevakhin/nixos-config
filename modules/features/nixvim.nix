@@ -15,6 +15,8 @@
       # NOTE: https://github.com/nix-community/nixvim/issues/1784#issuecomment-2597937850
       nixpkgs = {
         useGlobalPackages = false;
+        # Same as the `inputs.nixvim.inputs.nixpkgs.follows` target; explicit to silence the pin warning.
+        source = inputs.nixpkgs-unstable;
         hostPlatform = pkgs-unstable.stdenv.hostPlatform.system;
         buildPlatform = pkgs-unstable.stdenv.buildPlatform.system;
       };
