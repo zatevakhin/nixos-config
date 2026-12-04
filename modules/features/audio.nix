@@ -1,8 +1,13 @@
 {...}: {
-  flake.nixosModules.audio = {pkgs, ...}: {
+  flake.nixosModules.audio = {
+    config,
+    pkgs,
+    ...
+  }: {
     services.pulseaudio.enable = false;
 
-    environment.systemPackages = [pkgs.pulseaudioFull];
+    # `pw-jack` runs JACK clients on PipeWire without the deprecated global `jack.enable`.
+    environment.systemPackages = [pkgs.pulseaudioFull config.services.pipewire.package.jack];
 
     services.pipewire = {
       enable = true;
@@ -36,7 +41,6 @@
       alsa.enable = true;
       alsa.support32Bit = true;
       pulse.enable = true;
-      jack.enable = true;
     };
 
     # Enable rtkit for PulseAudio
