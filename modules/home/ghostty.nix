@@ -1,13 +1,5 @@
 {...}: {
-  flake.homeModules.ghostty = {
-    pkgs-unstable,
-    pkgs,
-    ...
-  }: {
-    nixpkgs.overlays = [
-      (self: super: {ghostty = pkgs-unstable.ghostty;})
-    ];
-
+  flake.homeModules.ghostty = {pkgs, ...}: {
     # NOTE: Not used due to issues with terminfo
     # https://github.com/ghostty-org/ghostty/discussions/2701
     # https://ghostty.org/docs/help/terminfo
