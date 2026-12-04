@@ -119,7 +119,7 @@ nix build ./hosts/iso#nixosConfigurations.iso.config.system.build.isoImage
 ls result/iso/
 ```
 
-SSH accepts the `klbr` and `ntgh` keys from `notsecrets` for `root` and `nixos`. Password authentication is disabled. Tor maps onion port 22 to `127.0.0.1:22`. Do not boot two copies at once; they share one onion identity.
+SSH accepts the `lstr`, `klbr`, and `ntgh` keys from `notsecrets`, for `root` and `nixos`. Password authentication is disabled. Tor maps onion port 22 to `127.0.0.1:22`. Do not boot two copies at once; they share one onion identity.
 
 ```sh
 sudo cat /run/tor/onion/ssh/hostname

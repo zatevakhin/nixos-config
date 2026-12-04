@@ -9,7 +9,7 @@
     ...
   }: let
     nonsecrets = lib.importTOML "${inputs.notsecrets}/default.toml";
-    authorizedKeys = with nonsecrets.authorized_keys; [klbr ntgh];
+    authorizedKeys = with nonsecrets.authorized_keys; [klbr ntgh lstr];
   in {
     imports = [self.nixosModules.openssh-defaults];
 
