@@ -44,13 +44,19 @@
 
     boot.kernelPackages = pkgs.linuxPackages_latest;
 
+    # Stay on the 595 production branch instead of 26.11's `stable` (620.73.04).
+    # 620 has open regressions matching this laptop (RTX 50 + PRIME offload, open modules,
+    # kernel 7.3, hibernate): GPU stuck suspended after hybrid-sleep or a failed hibernate
+    # (https://forums.developer.nvidia.com/t/390264), plus Wayland flip timeouts and
+    # DX11 game hangs (https://forums.developer.nvidia.com/t/388030).
+    # Revisit once a later 620.x point release settles.
     hardware.nvidia.package = lib.mkForce (config.boot.kernelPackages.nvidiaPackages.mkDriver {
-      version = "595.99.02";
-      sha256_64bit = "sha256-6HR3lYv3YwcFSTJL1a1slI66btIQ5EAFs+/4SUD24ew=";
-      sha256_aarch64 = "sha256-CCqHZTN2KNOZ4yZp2rDcuRJp9pHfRw47k4m4dWnS/2w=";
-      openSha256 = "sha256-T36x/jx8yQ8l3LFp1rZIrTfcSwbGy8YSAvXOUSptpb4=";
-      settingsSha256 = "sha256-GYCcnxfKPrTCrsmd25sMyzfC5cqJQJx0c31haooyTYM=";
-      persistencedSha256 = "sha256-VyKtF/HdHPQrHHK6opSO69M72LmnGZtauuchj9uuje8=";
+      version = "595.112.07";
+      sha256_64bit = "sha256-Gjjs1Tii2mIypzMBhAY69Z6fyUbJCMylVb0HkJhIufA=";
+      sha256_aarch64 = "sha256-7qQuOKX9xS/wpKa+bEOqsS2euJjJu182vl+6UU6bxR0=";
+      openSha256 = "sha256-nQnXGCcvo4i7eGaVft3Xc9dRUPPH0v9Zi87cfI4i/Ys=";
+      settingsSha256 = "sha256-2bWSou/9J3EojhSRXBol/+yGGu2XZ6EuCptb5qXHM14=";
+      persistencedSha256 = "sha256-cGMEUXN7WPu822zZDLTSu6Owj8VXG4PNmhe9oKqMMKI=";
     });
 
     services.flatpak.packages = lib.mkIf config.services.flatpak.enable [
