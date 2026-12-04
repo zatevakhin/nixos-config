@@ -26,6 +26,8 @@
       gamescopeSession.enable = true;
     };
 
+    security.rtkit.enable = true;
+
     nixpkgs.overlays = [
       (self: super: {atlauncher = pkgs-unstable.atlauncher;})
     ];
