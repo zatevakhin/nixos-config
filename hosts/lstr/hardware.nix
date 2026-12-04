@@ -105,8 +105,6 @@
 
       resumeDevice = "/dev/mapper/crypted";
 
-      initrd.systemd.enable = true;
-
       kernelParams = [
         "resume=/dev/mapper/crypted"
         "resume_offset=476953248"
