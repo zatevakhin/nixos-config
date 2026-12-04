@@ -13,7 +13,7 @@
       inputs.system3-omnigraph.nixosModules.system3-omnigraph-worker
       self.nixosModules.oo7
       self.nixosModules.docker
-      self.nixosModules.search-mcp
+      self.nixosModules.searxng
       self.nixosModules.nano-swap
     ];
 

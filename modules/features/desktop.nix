@@ -3,7 +3,7 @@
     imports = [
       self.nixosModules.networkmanager
       self.nixosModules.virtual-camera
-      self.nixosModules.search-mcp
+      self.nixosModules.searxng
       self.nixosModules.bluetooth
       self.nixosModules.graphics
       self.nixosModules.appimage

@@ -30,7 +30,6 @@
       flake = false;
     };
     nixos-hardware.url = "github:NixOS/nixos-hardware/master";
-    searxng-mcp.url = "github:zatevakhin/searxng-mcp";
     nix-flatpak.url = "github:gmodena/nix-flatpak/?ref=v0.7.0";
   };
 }

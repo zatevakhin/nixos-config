@@ -20,7 +20,7 @@
       self.nixosModules.oo7
       self.nixosModules.system3-secrets
       self.nixosModules.system3-omnigraph-worker
-      self.nixosModules.search-mcp
+      self.nixosModules.searxng
       self.nixosModules.rustfs
       inputs.system3-latest.nixosModules.default
       self.nixosModules.omnigraph
@@ -133,9 +133,6 @@
       "d ${user.home}/.omnigraph 0700 ${username} ${user.group} -"
       "L+ ${user.home}/.omnigraph/config.yaml - ${username} ${user.group} - /etc/omnigraph/client.yaml"
     ];
-
-    # The optional browser backend ships an x86-only V8 archive; sys3 is ARM64.
-    services.searxng-mcp.packageFeatures = [];
 
     # User service so it can reach aya's Secret Service. Providers are OCI
     # images only; API keys stay in the keyring, not in this store path.

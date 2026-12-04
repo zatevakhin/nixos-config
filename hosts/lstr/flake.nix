@@ -29,7 +29,6 @@
       url = "git+ssh://git@forgejo.homeworld.lan:2222/zatevakhin/nixos-notsecrets.git";
       flake = false;
     };
-    searxng-mcp.url = "github:zatevakhin/searxng-mcp";
     nix-flatpak.url = "github:gmodena/nix-flatpak/?ref=v0.7.0";
     nixvim = {
       url = "github:nix-community/nixvim";

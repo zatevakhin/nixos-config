@@ -25,7 +25,6 @@
       url = "github:nix-community/disko";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    searxng-mcp.url = "github:zatevakhin/searxng-mcp";
     jetpack = {
       url = "github:anduril/jetpack-nixos/master";
       inputs.nixpkgs.follows = "nixpkgs";
