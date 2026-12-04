@@ -30,22 +30,24 @@
 
     programs.ssh = {
       enable = true;
+      # Home Manager's legacy `Host *` defaults only restate OpenSSH defaults.
+      enableDefaultConfig = false;
 
-      matchBlocks = {
+      settings = {
         # === WORK KEY ===
         "github-work" = lib.hm.dag.entryBefore ["github-personal"] {
-          match = ''host github.com exec "${isWorkDir}"'';
-          identityFile = "~/.ssh/nc.gitlab_ed25519.pub";
-          identitiesOnly = true;
-          user = "git";
+          header = ''Match host github.com exec "${isWorkDir}"'';
+          IdentityFile = "~/.ssh/nc.gitlab_ed25519.pub";
+          IdentitiesOnly = true;
+          User = "git";
         };
 
         # === PERSONAL KEY ===
         "github-personal" = {
-          match = ''host github.com !exec "${isWorkDir}"'';
-          identityFile = "~/.ssh/zatevakhin-personal.github";
-          identitiesOnly = true;
-          user = "git";
+          header = ''Match host github.com !exec "${isWorkDir}"'';
+          IdentityFile = "~/.ssh/zatevakhin-personal.github";
+          IdentitiesOnly = true;
+          User = "git";
         };
       };
     };

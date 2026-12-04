@@ -20,6 +20,8 @@
 
     programs.ssh = {
       enable = true;
+      # Home Manager's legacy `Host *` defaults only restate OpenSSH defaults.
+      enableDefaultConfig = false;
     };
   };
 }
