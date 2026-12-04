@@ -4,7 +4,7 @@
       enable = true;
       lfs.enable = true;
 
-      extraConfig = {
+      settings = {
         init.defaultBranch = "main";
 
         pull = {
