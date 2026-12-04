@@ -1,6 +1,6 @@
 {inputs, ...}: {
   flake.nixosModules.otelite = {pkgs, ...}: let
-    otelitePkgs = import inputs.nixpkgs-otelite {inherit (pkgs) system;};
+    otelitePkgs = import inputs.nixpkgs-otelite {inherit (pkgs.stdenv.hostPlatform) system;};
   in {
     imports = [
       "${inputs.nixpkgs-otelite}/nixos/modules/services/monitoring/otelite.nix"

@@ -112,7 +112,7 @@
       enable = false;
       hostName = "${hostname}-omnigraph";
       listen = "/ip4/0.0.0.0/tcp/39120";
-      package = inputs.system3-omnigraph.packages.${pkgs.system}.system3-stage-omnigraph;
+      package = inputs.system3-omnigraph.packages.${pkgs.stdenv.hostPlatform.system}.system3-stage-omnigraph;
     };
 
     virtualisation.docker.enableOnBoot = true;
@@ -182,7 +182,7 @@
     '';
 
     environment.systemPackages = [
-      inputs.system3-omnigraph.packages.${pkgs.system}.omnigraph-cli
+      inputs.system3-omnigraph.packages.${pkgs.stdenv.hostPlatform.system}.omnigraph-cli
       pkgs.direnv
       pkgs.ffmpeg
       pkgs.gh

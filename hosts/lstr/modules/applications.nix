@@ -11,7 +11,7 @@
       godot
       rnote
 
-      (import inputs.nixpkgs-otelite {inherit (pkgs) system;}).otelite
+      (import inputs.nixpkgs-otelite {inherit (pkgs.stdenv.hostPlatform) system;}).otelite
       pkgs-unstable.glab
       nmap
       sqlite
