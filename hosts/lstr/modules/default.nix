@@ -10,6 +10,7 @@
       self.nixosModules."${hostname}-wireguard"
       self.nixosModules."${hostname}-dnsmasq"
       self.nixosModules."${hostname}-nvidia"
+      self.nixosModules."${hostname}-llama-cpp"
     ];
   };
 }
