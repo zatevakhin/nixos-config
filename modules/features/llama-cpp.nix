@@ -1,38 +1,41 @@
 {...}: {
   flake.nixosModules.llama-cpp = {
+    config,
     lib,
     pkgs-unstable,
     ...
-  }: {
-    # EmbeddingGemma 2 support landed after the latest stable llama.cpp release.
-    services.llama-cpp.package =
-      (pkgs-unstable.llama-cpp.override {
-        nodejs_latest = pkgs-unstable.nodejs_24;
-      }).overrideAttrs (old: {
-        version = "b11552";
-        src = pkgs-unstable.fetchFromGitHub {
-          owner = "ggml-org";
-          repo = "llama.cpp";
-          rev = "23b0202a189c44a54625aadcb37a946dd1d6278d";
-          hash = "sha256-oISUD+czPe/RzXfCl0hyWxIbQnKFE37KwQmWdJwrHw8=";
-        };
-        npmDepsHash = "sha256-hqYzdp1FwPhYkBP278fQXgY9NCKB6Q3P6Gko7BfP0m0=";
-        preConfigure = ''
-          pushd tools/ui
-          LLAMA_BUILD_NUMBER=11552 npm run build
-          popd
-        '';
-        cmakeFlags =
-          builtins.filter (flag:
-            !(lib.hasPrefix "-DLLAMA_BUILD_NUMBER:" flag)
-            && !(lib.hasPrefix "-DLLAMA_BUILD_COMMIT:" flag)
-            && !(lib.hasPrefix "-DLLAMA_BUILD_IS_DEV:" flag))
-          old.cmakeFlags
-          ++ [
-            "-DLLAMA_BUILD_NUMBER:STRING=11552"
-            "-DLLAMA_BUILD_COMMIT:STRING=23b0202"
-            "-DLLAMA_BUILD_IS_DEV:BOOL=TRUE"
-          ];
-      });
+  }: let
+    cfg = config.services.llama-cpp;
+    cuda = cfg.cudaCapabilities != [];
+    # "12.0" -> "120", as CMake expects.
+    cudaArchitectures = lib.concatMapStringsSep ";" (lib.replaceStrings ["."] [""]) cfg.cudaCapabilities;
+
+    # llama.cpp v1.1.1 recipe from nixpkgs master ("llama-cpp: 1.1.0 -> 1.1.1"), built with
+    # this host's pkgs-unstable. Replace with pkgs-unstable.llama-cpp once that catches up.
+    recipe = builtins.fetchurl {
+      url = "https://raw.githubusercontent.com/NixOS/nixpkgs/4e8fb7ec6c3a95ccc65b25cf193af99e23d96366/pkgs/by-name/ll/llama-cpp/package.nix";
+      sha256 = "sha256-ytc6sLl8ymdkKIin4S4mnKiFZ/E3g8S9RNPyTTu1Tks=";
+    };
+    llama-cpp = pkgs-unstable.callPackage recipe (lib.optionalAttrs cuda {cudaSupport = true;});
+  in {
+    options.services.llama-cpp.cudaCapabilities = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [];
+      example = ["12.0"];
+      description = ''
+        Build llama.cpp with CUDA for only these compute capabilities.
+        Empty keeps the nixpkgs-unstable defaults (`config.cudaSupport`).
+      '';
+    };
+
+    config.services.llama-cpp.package =
+      if cuda
+      then
+        llama-cpp.overrideAttrs (old: {
+          cmakeFlags =
+            builtins.filter (flag: !(lib.hasPrefix "-DCMAKE_CUDA_ARCHITECTURES:" flag)) old.cmakeFlags
+            ++ ["-DCMAKE_CUDA_ARCHITECTURES:STRING=${cudaArchitectures}"];
+        })
+      else llama-cpp;
   };
 }
