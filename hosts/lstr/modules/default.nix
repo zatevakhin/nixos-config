@@ -11,6 +11,7 @@
       self.nixosModules."${hostname}-dnsmasq"
       self.nixosModules."${hostname}-nvidia"
       self.nixosModules."${hostname}-llama-cpp"
+      self.nixosModules."${hostname}-parakeet-cpp"
     ];
   };
 }
