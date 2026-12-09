@@ -1,13 +1,63 @@
 {self, ...}: {
-  flake.nixosModules.lstr-llama-cpp = {...}: {
+  flake.nixosModules.lstr-llama-cpp = {
+    lib,
+    pkgs,
+    ...
+  }: let
+    # Router presets: one llama-server child per section, routed by the request's
+    # "model" field (section name). See llama.cpp tools/server/README.md "Model presets".
+    modelsPreset = pkgs.writeText "llama-cpp-models.ini" (lib.generators.toINIWithGlobalSection {} {
+      globalSection.version = 1;
+      sections = {
+        "*" = {
+          gpu-layers = "all";
+          # Projector (mmproj-*) from the same repo, matched to the model's quantization.
+          mmproj-auto = true;
+          mmproj-offload = true;
+          # Hide the plain cache entries that duplicate these presets in GET /models.
+          dedup-cache-models = true;
+          # Free weights and KV cache after 10 idle minutes; the next request reloads them.
+          # The child process stays and keeps ~230 MiB of VRAM for its CUDA context.
+          sleep-idle-seconds = 600;
+        };
+
+        # EmbeddingGemma 2 multimodal embeddings (text, image, audio, video) in one
+        # 768-d space. Loaded at startup.
+        "ggml-org/embeddinggemma-2-bf16" = {
+          hf-repo = "ggml-org/embeddinggemma-2-GGUF:BF16";
+          load-on-startup = true;
+          embeddings = true;
+          pooling = "mean";
+          ctx-size = 8192;
+          batch-size = 8192;
+          ubatch-size = 8192;
+          parallel = 1;
+        };
+
+        # Gemma 4 chat models (text, image, audio in; text out), Q8_0 with the Q8_0
+        # projector and MTP draft heads. Loaded on first request.
+        "ggml-org/gemma-4-e2b-it-q8" = gemma4 "ggml-org/gemma-4-E2B-it-GGUF:Q8_0";
+        "ggml-org/gemma-4-e4b-it-q8" = gemma4 "ggml-org/gemma-4-E4B-it-GGUF:Q8_0";
+      };
+    });
+
+    gemma4 = repo: {
+      hf-repo = repo;
+      load-on-startup = false;
+      # Pinned so the router can fit E2B/E4B next to the embedder (--fit would grab all free VRAM).
+      ctx-size = 32768;
+      parallel = 1;
+      spec-type = "draft-mtp";
+    };
+  in {
     imports = [self.nixosModules.llama-cpp];
 
-    # EmbeddingGemma 2 multimodal embeddings (text, image, audio, video) on the
-    # RTX 5080 Laptop GPU via CUDA. All modalities share one 768-d space.
-    # OpenAI-compatible: POST http://127.0.0.1:8090/v1/embeddings
-    #   text:  {"input": "task: search result | query: ..."}
-    #   media: {"input": [{"content": [{"type": "image_url", "image_url": {"url": "data:image/png;base64,..."}}]}]}
-    #          (also "input_audio" / "input_video" parts, as in chat requests)
+    # OpenAI-compatible API on http://127.0.0.1:8090/v1, "model" selects the preset:
+    #   POST /v1/embeddings        model = "ggml-org/embeddinggemma-2-bf16"
+    #     text:  {"input": "task: search result | query: ..."}
+    #     media: {"input": [{"content": [{"type": "image_url", "image_url": {"url": "data:image/png;base64,..."}}]}]}
+    #            (also "input_audio" / "input_video" parts, as in chat requests)
+    #   POST /v1/chat/completions  model = "ggml-org/gemma-4-e2b-it-q8" | "ggml-org/gemma-4-e4b-it-q8"
     services.llama-cpp = {
       enable = true;
       # sm_120 only: the full default CUDA arch list multiplies build time.
@@ -15,22 +65,9 @@
       settings = {
         host = "127.0.0.1";
         port = 8090;
-
-        hf-repo = "ggml-org/embeddinggemma-2-GGUF";
-        hf-file = "embeddinggemma-2-BF16.gguf";
-        alias = "ggml-org/embeddinggemma-2-bf16";
-        # Load the multimodal projector from the same repo; -hf pairs it with the
-        # model's quantization (mmproj-embeddinggemma-2-BF16.gguf, ~1 GB).
-        mmproj-auto = true;
-        mmproj-offload = true;
-
-        embeddings = true;
-        pooling = "mean";
-        ctx-size = 8192;
-        batch-size = 8192;
-        ubatch-size = 8192;
-        parallel = 1;
-        gpu-layers = "all";
+        models-preset = modelsPreset;
+        # Before loading a model, unload idle ones (LRU) so 1 GiB of VRAM stays free.
+        models-memory-margin = 1024;
         no-webui = true;
       };
     };
