@@ -37,6 +37,7 @@
             self.nixosModules.nix
             self.nixosModules.i18n
             self.nixosModules.sudo
+            self.nixosModules.tmp
             inputs.disko.nixosModules.disko
             inputs.sops-nix.nixosModules.sops
           ]
