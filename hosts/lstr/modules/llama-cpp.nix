@@ -38,6 +38,19 @@
         # projector and MTP draft heads. Loaded on first request.
         "ggml-org/gemma-4-e2b-it-q8" = gemma4 "ggml-org/gemma-4-E2B-it-GGUF:Q8_0";
         "ggml-org/gemma-4-e4b-it-q8" = gemma4 "ggml-org/gemma-4-E4B-it-GGUF:Q8_0";
+
+        # Kokoro-82M text-to-speech (English text in, 24 kHz audio out). F32 model with its
+        # only projector (mmproj-Kokoro-82M-F16), which holds the predefined voices and the
+        # vocoder. English text goes through the GGUF's "tts" template (text to phonemes);
+        # other languages need phonemes with "raw_prompt": true. Loaded on first request.
+        # See llama.cpp docs/multimodal/tts.md#kokoro.
+        "ggml-org/kokoro-82m" = {
+          hf-repo = "ggml-org/Kokoro-82M-GGUF:F32";
+          load-on-startup = false;
+          # Default voice (American English); requests may pick another with "voice".
+          tts-voice = "af_heart";
+          parallel = 1;
+        };
       };
     });
 
@@ -58,6 +71,8 @@
     #     media: {"input": [{"content": [{"type": "image_url", "image_url": {"url": "data:image/png;base64,..."}}]}]}
     #            (also "input_audio" / "input_video" parts, as in chat requests)
     #   POST /v1/chat/completions  model = "ggml-org/gemma-4-e2b-it-q8" | "ggml-org/gemma-4-e4b-it-q8"
+    #   POST /v1/audio/speech      model = "ggml-org/kokoro-82m", {"input": "...", "voice": "af_heart"}
+    #                              (WAV by default; "response_format": "pcm" for raw 16-bit samples)
     services.llama-cpp = {
       enable = true;
       # sm_120 only: the full default CUDA arch list multiplies build time.
