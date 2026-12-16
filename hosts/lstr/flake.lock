@@ -293,16 +293,16 @@
         ]
       },
       "locked": {
-        "lastModified": 1790207480,
-        "narHash": "sha256-zw7Up84IdNv6p8Ae7VnBDuCC/smYHCpMB7C2aN1ZXyc=",
+        "lastModified": 1795832040,
+        "narHash": "sha256-PtnVXhyOqUb11bmpwGBY9l5e3fDbkPQfDr7/lHaplZ0=",
         "owner": "peteonrails",
         "repo": "voxtype",
-        "rev": "e2638ca63f566f1682bcedc0abea8e4b25211c21",
+        "rev": "7e856650c75f0a04ca3218be4c3562c85c61fa69",
         "type": "github"
       },
       "original": {
         "owner": "peteonrails",
-        "ref": "v1.1.0",
+        "ref": "v1.3.2",
         "repo": "voxtype",
         "type": "github"
       }

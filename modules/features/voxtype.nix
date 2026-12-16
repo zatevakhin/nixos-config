@@ -8,6 +8,15 @@
   }: let
     voxtype = config.programs.voxtype.package;
     ydotoolSocket = config.environment.variables.YDOTOOL_SOCKET;
+
+    # Cohere Transcribe (transcribe.cpp GGUF) from the Voxtype model mirror; the hash is
+    # the one `voxtype setup` verifies (src/setup/model.rs, v1.3.2). Q8_0 is the reference
+    # quantization (2.4 GB); upstream's default is Q4_K_M (1.6 GB).
+    cohereModel = pkgs.fetchurl {
+      name = "cohere-transcribe-03-2026-Q8_0.gguf";
+      url = "https://models.voxtype.io/cohere/cohere-transcribe-03-2026-q8_0-gguf/cohere-transcribe-03-2026-Q8_0.gguf";
+      sha256 = "931916663432fd895423a4291a8400221802b288967ca2d435fc5e3141c9e71e";
+    };
   in {
     imports = [inputs.voxtype.nixosModules.default];
 
@@ -27,9 +36,18 @@
         programs.voxtype = {
           enable = true;
           package = voxtype;
-          model.name = lib.mkDefault "base";
+          # Cohere is set through settings: the upstream module's `engine` option and
+          # `model.name` (Whisper downloads only) don't know about it yet.
+          model.name = null;
           service.enable = true;
           settings = {
+            engine = lib.mkDefault "cohere";
+            cohere = {
+              model = lib.mkDefault "${cohereModel}";
+              gguf_backend = lib.mkDefault "auto";
+              # Cohere has no auto-detection; one of its 14 ISO 639-1 codes.
+              language = lib.mkDefault "en";
+            };
             hotkey.enabled = false;
             whisper.language = lib.mkDefault "auto";
             audio.feedback = {

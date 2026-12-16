@@ -35,10 +35,14 @@
 
     programs.voxtype.package = inputs.voxtype.packages.${pkgs.stdenv.hostPlatform.system}.vulkan;
     home-manager.users.${username} = {
-      programs.voxtype.model.name = "large-v3-turbo";
+      # Run Cohere's transcribe.cpp worker on the GPU; fail loudly instead of falling back to CPU.
+      programs.voxtype.settings.cohere.gguf_backend = "vulkan";
       # Filter Vulkan to the discrete GPU rather than the integrated Radeon.
+      # VOXTYPE_VULKAN_DEVICE only applies to Whisper; the GGUF worker that runs Cohere
+      # inherits the loader filter it would set (VK_LOADER_DRIVERS_SELECT) directly.
       systemd.user.services.voxtype.Service.Environment = [
         "VOXTYPE_VULKAN_DEVICE=nvidia"
+        "VK_LOADER_DRIVERS_SELECT=nvidia*"
       ];
     };
 

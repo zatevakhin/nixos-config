@@ -36,7 +36,7 @@
     };
     nixpkgs-otelite.url = "github:NixOS/nixpkgs/pull/557742/head";
     voxtype = {
-      url = "github:peteonrails/voxtype/v1.1.0";
+      url = "github:peteonrails/voxtype/v1.3.2";
       inputs.nixpkgs.follows = "nixpkgs-unstable";
     };
   };
