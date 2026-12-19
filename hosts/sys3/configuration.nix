@@ -45,6 +45,10 @@
     # </docker>
 
     # <llama.cpp>
+    # Same router setup as lstr's embedder (hosts/lstr/modules/llama-cpp.nix), served on the LAN.
+    # OpenAI-compatible: POST http://sys3:3333/v1/embeddings, model = "ggml-org/embeddinggemma-2-bf16"
+    #   text:  {"input": "task: search result | query: ..."}
+    #   media: {"input": [{"content": [{"type": "image_url", "image_url": {"url": "data:image/png;base64,..."}}]}]}
     services.llama-cpp = {
       enable = true;
       openFirewall = true;
@@ -53,37 +57,45 @@
       settings = {
         host = "0.0.0.0";
         port = 3333;
-        embeddings = true;
-        # Router presets (INI), one section per model; see llama.cpp tools/server/README.md.
-        models-preset = pkgs.writeText "llama-models.ini" (lib.generators.toINI {} {
-          "Qwen3-Embedding-0.6B-Q8_0.gguf" = {
-            hf-repo = "Qwen/Qwen3-Embedding-0.6B-GGUF";
-            hf-file = "Qwen3-Embedding-0.6B-Q8_0.gguf";
-            alias = "qwen/qwen3-embedding-0.6b-q8";
-            fit = "on";
-          };
-          "embeddinggemma-300M-Q8_0.gguf" = {
-            hf-repo = "unsloth/embeddinggemma-300m-GGUF";
-            hf-file = "embeddinggemma-300M-Q8_0.gguf";
-            alias = "unsloth/embeddinggemma-300m-q8";
-            fit = "on";
-          };
-          "embeddinggemma-2-BF16.gguf" = {
-            hf-repo = "ggml-org/embeddinggemma-2-GGUF";
-            hf-file = "embeddinggemma-2-BF16.gguf";
-            alias = "ggml-org/embeddinggemma-2-bf16";
-            mmproj-auto = "off";
-            pooling = "mean";
-            ctx-size = 8192;
-            batch-size = 8192;
-            ubatch-size = 8192;
-            parallel = 1;
-            gpu-layers = "all";
-            fit = "on";
+        # Router presets: one llama-server child per section, routed by the request's "model".
+        models-preset = pkgs.writeText "llama-cpp-models.ini" (lib.generators.toINIWithGlobalSection {} {
+          globalSection.version = 1;
+          sections = {
+            "*" = {
+              gpu-layers = "all";
+              # Projector (mmproj-*) from the same repo, matched to the model's quantization.
+              mmproj-auto = true;
+              mmproj-offload = true;
+              # Hide the plain cache entries that duplicate these presets in GET /models.
+              dedup-cache-models = true;
+              # Free weights and KV cache after 10 idle minutes; the next request reloads them.
+              sleep-idle-seconds = 600;
+            };
+
+            # EmbeddingGemma 2 multimodal embeddings (text, image, audio, video) in one
+            # 768-d space. Loaded at startup.
+            "ggml-org/embeddinggemma-2-bf16" = {
+              hf-repo = "ggml-org/embeddinggemma-2-GGUF:BF16";
+              load-on-startup = true;
+              embeddings = true;
+              pooling = "mean";
+              ctx-size = 8192;
+              batch-size = 8192;
+              ubatch-size = 8192;
+              parallel = 1;
+            };
           };
         });
+        # Before loading a model, unload idle ones (LRU) so 1 GiB of memory stays free.
+        models-memory-margin = 1024;
+        no-webui = true;
       };
     };
+    # The server randomizes its media marker per start; pin it so raw /embedding
+    # requests ({"prompt_string": "<__media__>", "multimodal_data": [b64]}) stay stable.
+    systemd.services.llama-cpp.environment.LLAMA_MEDIA_MARKER = "<__media__>";
+    # Jetson GPU nodes (/dev/nvmap, /dev/nvhost-*, /dev/nvgpu/*) are root:video 0660.
+    systemd.services.llama-cpp.serviceConfig.SupplementaryGroups = ["video"];
     # </llama.cpp>
 
     # <networking>
