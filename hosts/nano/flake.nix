@@ -30,9 +30,5 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
     # Keep NANO on the revisions it already runs.
-    system3 = {
-      url = "git+ssh://git@github.com/zatevakhin/system3?rev=344483d3967f69f2c1a8bb74823da8208d880241";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
   };
 }

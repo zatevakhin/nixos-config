@@ -29,9 +29,5 @@
       url = "github:anduril/jetpack-nixos/master";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    system3-latest = {
-      url = "git+ssh://git@github.com/zatevakhin/system3?rev=d37dad018d7d0abef731db82a20a1a3ee2801d5c";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
   };
 }

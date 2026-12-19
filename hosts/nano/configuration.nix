@@ -5,12 +5,9 @@
     config,
     pkgs,
     lib,
-    inputs,
     ...
   }: {
     imports = [
-      inputs.system3.nixosModules.default
-      self.nixosModules.oo7
       self.nixosModules.docker
       self.nixosModules.searxng
       self.nixosModules.nano-swap
@@ -21,86 +18,6 @@
     sops.age.sshKeyPaths = ["/etc/ssh/ssh_host_ed25519_key"];
     sops.secrets."user/password/hashed".neededForUsers = true;
     sops.secrets."root/password/hashed".neededForUsers = true;
-    sops.secrets.oo7-keyring-password = {
-      sopsFile = ../../secrets/${hostname}/oo7.yaml;
-      key = "oo7_keyring_password";
-      mode = "0400";
-      owner = username;
-    };
-
-    services.oo7Secrets = {
-      enable = true;
-      passwordFile = config.sops.secrets.oo7-keyring-password.path;
-    };
-
-    # User service so it can reach aya's Secret Service. Sandbox exceptions
-    # below are intentional: the runtime sudo's nixos-rebuild.
-    services.system3.userService = {
-      enable = false;
-      user = username;
-      linger = true;
-      checkSecretStore = true;
-      privateTmp = false;
-      openRemoteStagesFirewall = true;
-      openGraphUiFirewall = true;
-      settings = {
-        logging.stderr = true;
-        querymt = {
-          update_models_registry = true;
-          providers = [
-            {
-              name = "openai";
-              path = "data://wasm/qmt_openai.wasm";
-            }
-            {
-              name = "anthropic";
-              path = "data://wasm/qmt_anthropic.wasm";
-            }
-            {
-              name = "xai";
-              path = "data://wasm/qmt_xai.wasm";
-            }
-            {
-              name = "kimi-code";
-              path = "oci://ghcr.io/querymt/kimi-code:latest";
-            }
-            {
-              name = "codex";
-              path = "data://wasm/qmt_codex.wasm";
-            }
-          ];
-        };
-        graph_ui = {
-          enabled = true;
-          host = "0.0.0.0";
-          port = 8188;
-        };
-        remote_stages = {
-          enabled = true;
-          host_name = "nano";
-          listen = "/ip4/0.0.0.0/tcp/39100";
-          identity_file = "data://remote-stage-identity.key";
-        };
-        pipelines = [
-          {
-            id = "orchestrator";
-            path = "data://pipelines/orchestrator.toml";
-            autorun = true;
-          }
-          {
-            id = "memory";
-            path = "data://pipelines/memory.toml";
-            autorun = true;
-          }
-        ];
-      };
-    };
-
-    systemd.user.services.system3.enable = config.services.system3.userService.enable;
-    systemd.user.services.system3.serviceConfig = lib.mkIf config.services.system3.userService.enable {
-      WorkingDirectory = lib.mkForce "/home/${username}/workspace";
-      NoNewPrivileges = lib.mkForce false;
-    };
 
     systemd.tmpfiles.rules = [
       "d /home/${username}/workspace 0700 ${username} users - -"
