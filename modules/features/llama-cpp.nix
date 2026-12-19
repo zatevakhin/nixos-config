@@ -79,5 +79,12 @@
             ++ ["-DCMAKE_CUDA_ARCHITECTURES:STRING=${cudaArchitectures}"];
         })
       else llama-cpp;
+
+    # Models (and their mmproj) come from Hugging Face at startup; without a network the
+    # server falls back to whatever is cached and silently skips missing files.
+    config.systemd.services.llama-cpp = lib.mkIf cfg.enable {
+      wants = ["network-online.target"];
+      after = ["network-online.target"];
+    };
   };
 }
