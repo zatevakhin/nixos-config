@@ -10,7 +10,6 @@
   }: {
     imports = [
       inputs.system3.nixosModules.default
-      inputs.system3-omnigraph.nixosModules.system3-omnigraph-worker
       self.nixosModules.oo7
       self.nixosModules.docker
       self.nixosModules.searxng
@@ -107,14 +106,6 @@
       "d /home/${username}/workspace 0700 ${username} users - -"
     ];
 
-    # Omnigraph itself stays on docker-compose (:18080). This is only the mesh worker.
-    services.system3-omnigraph-worker = {
-      enable = false;
-      hostName = "${hostname}-omnigraph";
-      listen = "/ip4/0.0.0.0/tcp/39120";
-      package = inputs.system3-omnigraph.packages.${pkgs.stdenv.hostPlatform.system}.system3-stage-omnigraph;
-    };
-
     virtualisation.docker.enableOnBoot = true;
     hardware.nvidia-container-toolkit.enable = true;
 
@@ -170,11 +161,6 @@
     # /nix/store is nobody:nogroup here, so the systemd ssh-proxy include breaks git-over-ssh.
     programs.ssh.systemd-ssh-proxy.enable = false;
     programs.ssh.extraConfig = ''
-      Host github.com-system3-omngraph
-          Hostname github.com
-          IdentityFile /home/${username}/.ssh/system3-omngraph_deploy_key
-          IdentitiesOnly yes
-
       Host github.com-japanese
           Hostname github.com
           IdentityFile /home/${username}/.ssh/japanese_deploy_key
@@ -182,7 +168,6 @@
     '';
 
     environment.systemPackages = [
-      inputs.system3-omnigraph.packages.${pkgs.stdenv.hostPlatform.system}.omnigraph-cli
       pkgs.direnv
       pkgs.ffmpeg
       pkgs.gh

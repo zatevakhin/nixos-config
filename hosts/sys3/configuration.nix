@@ -7,9 +7,7 @@
     lib,
     inputs,
     ...
-  }: let
-    omnigraph = pkgs.callPackage ../../flakes/omnigraph/package.nix {};
-  in {
+  }: {
     imports = [
       self.nixosModules.homeworld-certificate
       self.nixosModules.firewall-defaults
@@ -19,16 +17,12 @@
       self.nixosModules.tmux
       self.nixosModules.oo7
       self.nixosModules.system3-secrets
-      self.nixosModules.system3-omnigraph-worker
       self.nixosModules.searxng
-      self.nixosModules.rustfs
       inputs.system3-latest.nixosModules.default
-      self.nixosModules.omnigraph
       self.nixosModules.llama-cpp
     ];
 
     environment.systemPackages = with pkgs; [
-      omnigraph.omnigraph-cli
       whisper-cpp
       fastfetch
       direnv
@@ -66,73 +60,6 @@
         "xmpp/account-password" = "im/xmpp/account-password";
       };
     };
-
-    sops.secrets.rustfs-environment = {
-      sopsFile = ../../secrets/${hostname}/rustfs.yaml;
-      key = "environment";
-      mode = "0400";
-      restartUnits = ["rustfs.service" "rustfs-init.service" "omnigraph.service"];
-    };
-    services.rustfs = {
-      enable = true;
-      environmentFile = config.sops.secrets.rustfs-environment.path;
-      settings = {
-        RUSTFS_ADDRESS = "127.0.0.1:9000";
-        RUSTFS_CONSOLE_ADDRESS = "127.0.0.1:19001";
-        RUSTFS_VOLUMES = "/var/lib/rustfs/data";
-      };
-      provisioning = {
-        endpoint = "http://127.0.0.1:9000";
-        buckets = ["omnigraph"];
-      };
-    };
-
-    services.omnigraph = {
-      enable = true;
-      cluster = "s3://omnigraph/clusters/default";
-      bindAddress = "0.0.0.0";
-      port = 18080;
-      openFirewall = true;
-      environmentFiles = [config.sops.secrets.rustfs-environment.path];
-      environmentAliases = {
-        AWS_ACCESS_KEY_ID = "RUSTFS_ACCESS_KEY";
-        AWS_SECRET_ACCESS_KEY = "RUSTFS_SECRET_KEY";
-      };
-      environment = {
-        AWS_REGION = "us-east-1";
-        AWS_ENDPOINT_URL_S3 = "http://127.0.0.1:9000";
-        AWS_ALLOW_HTTP = "true";
-        AWS_S3_FORCE_PATH_STYLE = "true";
-        AWS_EC2_METADATA_DISABLED = "true";
-      };
-      bootstrap = {
-        enable = true;
-        configDirectory = ./omnigraph;
-        actor = "sys3";
-      };
-      # The API is intentionally available on the LAN without authentication.
-      extraArgs = ["--require-all-graphs" "--unauthenticated"];
-    };
-    systemd.services.omnigraph = {
-      requires = ["rustfs-init.service"];
-      after = ["rustfs-init.service"];
-    };
-    services.system3-omnigraph-worker = {
-      enable = true;
-      hostName = "${hostname}-omnigraph";
-      listen = "/ip4/0.0.0.0/tcp/39120";
-    };
-    systemd.services.system3-omnigraph-worker = {
-      requires = ["omnigraph.service"];
-      after = ["omnigraph.service"];
-    };
-    environment.etc."omnigraph/client.yaml".source = ./omnigraph/client.yaml;
-    systemd.tmpfiles.rules = let
-      user = config.users.users.${username};
-    in [
-      "d ${user.home}/.omnigraph 0700 ${username} ${user.group} -"
-      "L+ ${user.home}/.omnigraph/config.yaml - ${username} ${user.group} - /etc/omnigraph/client.yaml"
-    ];
 
     # User service so it can reach aya's Secret Service. Providers are OCI
     # images only; API keys stay in the keyring, not in this store path.
