@@ -46,38 +46,39 @@
     # <llama.cpp>
     services.llama-cpp = {
       enable = true;
-      host = "0.0.0.0";
-      port = 3333;
       openFirewall = true;
-      extraFlags = [
-        "--embeddings"
-      ];
-      modelsPreset = {
-        "Qwen3-Embedding-0.6B-Q8_0.gguf" = {
-          hf-repo = "Qwen/Qwen3-Embedding-0.6B-GGUF";
-          hf-file = "Qwen3-Embedding-0.6B-Q8_0.gguf";
-          alias = "qwen/qwen3-embedding-0.6b-q8";
-          fit = "on";
-        };
-        "embeddinggemma-300M-Q8_0.gguf" = {
-          hf-repo = "unsloth/embeddinggemma-300m-GGUF";
-          hf-file = "embeddinggemma-300M-Q8_0.gguf";
-          alias = "unsloth/embeddinggemma-300m-q8";
-          fit = "on";
-        };
-        "embeddinggemma-2-BF16.gguf" = {
-          hf-repo = "ggml-org/embeddinggemma-2-GGUF";
-          hf-file = "embeddinggemma-2-BF16.gguf";
-          alias = "ggml-org/embeddinggemma-2-bf16";
-          mmproj-auto = "off";
-          pooling = "mean";
-          ctx-size = 8192;
-          batch-size = 8192;
-          ubatch-size = 8192;
-          parallel = 1;
-          gpu-layers = "all";
-          fit = "on";
-        };
+      settings = {
+        host = "0.0.0.0";
+        port = 3333;
+        embeddings = true;
+        # Router presets (INI), one section per model; see llama.cpp tools/server/README.md.
+        models-preset = pkgs.writeText "llama-models.ini" (lib.generators.toINI {} {
+          "Qwen3-Embedding-0.6B-Q8_0.gguf" = {
+            hf-repo = "Qwen/Qwen3-Embedding-0.6B-GGUF";
+            hf-file = "Qwen3-Embedding-0.6B-Q8_0.gguf";
+            alias = "qwen/qwen3-embedding-0.6b-q8";
+            fit = "on";
+          };
+          "embeddinggemma-300M-Q8_0.gguf" = {
+            hf-repo = "unsloth/embeddinggemma-300m-GGUF";
+            hf-file = "embeddinggemma-300M-Q8_0.gguf";
+            alias = "unsloth/embeddinggemma-300m-q8";
+            fit = "on";
+          };
+          "embeddinggemma-2-BF16.gguf" = {
+            hf-repo = "ggml-org/embeddinggemma-2-GGUF";
+            hf-file = "embeddinggemma-2-BF16.gguf";
+            alias = "ggml-org/embeddinggemma-2-bf16";
+            mmproj-auto = "off";
+            pooling = "mean";
+            ctx-size = 8192;
+            batch-size = 8192;
+            ubatch-size = 8192;
+            parallel = 1;
+            gpu-layers = "all";
+            fit = "on";
+          };
+        });
       };
     };
     # </llama.cpp>
