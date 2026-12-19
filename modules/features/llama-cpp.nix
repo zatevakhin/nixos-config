@@ -10,16 +10,45 @@
     # "12.0" -> "120", as CMake expects.
     cudaArchitectures = lib.concatMapStringsSep ";" (lib.replaceStrings ["."] [""]) cfg.cudaCapabilities;
 
-    # llama.cpp v1.1.1 recipe from nixpkgs master ("llama-cpp: 1.1.0 -> 1.1.1"), built with
-    # this host's pkgs-unstable. Replace with pkgs-unstable.llama-cpp once that catches up.
+    # nixpkgs' llama.cpp v1.1.1 recipe (master, "llama-cpp: 1.1.0 -> 1.1.1"), built with this
+    # host's pkgs-unstable and moved to upstream's latest release below. Replace with
+    # pkgs-unstable.llama-cpp once nixpkgs packages it.
     recipe = builtins.fetchurl {
       url = "https://raw.githubusercontent.com/NixOS/nixpkgs/4e8fb7ec6c3a95ccc65b25cf193af99e23d96366/pkgs/by-name/ll/llama-cpp/package.nix";
       sha256 = "sha256-ytc6sLl8ymdkKIin4S4mnKiFZ/E3g8S9RNPyTTu1Tks=";
     };
-    llama-cpp = pkgs-unstable.callPackage recipe (
-      lib.optionalAttrs cuda {cudaSupport = true;}
-      // lib.optionalAttrs (cfg.cudaPackages != null) {inherit (cfg) cudaPackages;}
-    );
+    release = {
+      version = "1.2.0";
+      hash = "sha256-lXTHl74vx6vzPJnHvajH0CCKd9y0rUM7KJZzZm7UmmM=";
+      npmDepsHash = "sha256-DTRhawes52okfj8z8F5fhrU7KeAOUoxyAcb1xaaRyiw=";
+      # Upstream reads these from git; the release tarball lacks them (informational only).
+      buildNumber = "13368";
+      buildCommit = "7b923e6";
+    };
+    llama-cpp =
+      (pkgs-unstable.callPackage recipe (
+        lib.optionalAttrs cuda {cudaSupport = true;}
+        // lib.optionalAttrs (cfg.cudaPackages != null) {inherit (cfg) cudaPackages;}
+      )).overrideAttrs (old: {
+        inherit (release) version npmDepsHash;
+        src = pkgs-unstable.fetchFromGitHub {
+          owner = "ggml-org";
+          repo = "llama.cpp";
+          tag = "v${release.version}";
+          inherit (release) hash;
+        };
+        preConfigure = ''
+          pushd ${old.npmRoot}
+          LLAMA_BUILD_NUMBER=${release.buildNumber} npm run build
+          popd
+        '';
+        cmakeFlags =
+          builtins.filter (flag: !(lib.hasPrefix "-DLLAMA_BUILD_NUMBER:" flag || lib.hasPrefix "-DLLAMA_BUILD_COMMIT:" flag)) old.cmakeFlags
+          ++ [
+            "-DLLAMA_BUILD_NUMBER:STRING=${release.buildNumber}"
+            "-DLLAMA_BUILD_COMMIT:STRING=${release.buildCommit}"
+          ];
+      });
   in {
     options.services.llama-cpp.cudaCapabilities = lib.mkOption {
       type = lib.types.listOf lib.types.str;
