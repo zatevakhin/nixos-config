@@ -10,6 +10,7 @@
       self.nixosModules.homeworld-certificate
       self.nixosModules.firewall-defaults
       self.nixosModules.openssh-defaults
+      self.nixosModules.mdns-resolved
       self.nixosModules.kernel-latest
       self.nixosModules.tmux
       self.nixosModules.tor
