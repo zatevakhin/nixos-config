@@ -4,6 +4,7 @@
     username,
     config,
     pkgs,
+    pkgs-unstable,
     lib,
     ...
   }: {
@@ -47,6 +48,8 @@
     services.llama-cpp = {
       enable = true;
       openFirewall = true;
+      # L4T R36 drivers run CUDA <= 12.9 (via cuda_compat); unstable now defaults to 13.x.
+      cudaPackages = pkgs-unstable.cudaPackages_12_9;
       settings = {
         host = "0.0.0.0";
         port = 3333;
