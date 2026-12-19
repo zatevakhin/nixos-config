@@ -16,6 +16,7 @@ in {
     modules = [
       self.nixosModules."${hostname}-configuration"
       self.nixosModules."${hostname}-hardware"
+      self.nixosModules."${hostname}-system3"
       inputs.jetpack.nixosModules.default
     ];
   };
