@@ -94,8 +94,12 @@
     # The server randomizes its media marker per start; pin it so raw /embedding
     # requests ({"prompt_string": "<__media__>", "multimodal_data": [b64]}) stay stable.
     systemd.services.llama-cpp.environment.LLAMA_MEDIA_MARKER = "<__media__>";
-    # Jetson GPU nodes (/dev/nvmap, /dev/nvhost-*, /dev/nvgpu/*) are root:video 0660.
-    systemd.services.llama-cpp.serviceConfig.SupplementaryGroups = ["video"];
+    systemd.services.llama-cpp.serviceConfig = {
+      # Jetson GPU nodes (/dev/nvmap, /dev/nvhost-*, /dev/nvgpu/*) are root:video 0660.
+      SupplementaryGroups = ["video"];
+      # Unified memory: ggml sizes the GPU from /proc/meminfo, which ProcSubset=pid hides.
+      ProcSubset = lib.mkForce "all";
+    };
     # </llama.cpp>
 
     # <networking>
