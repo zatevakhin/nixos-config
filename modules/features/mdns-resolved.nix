@@ -1,0 +1,39 @@
+{...}: {
+  # Servers: announce <hostname>.local and resolve .local with systemd-resolved instead of
+  # avahi. Networking stays scripted (dhcpcd hands its DNS servers to resolved).
+  flake.nixosModules.mdns-resolved = {config, ...}: {
+    services.resolved = {
+      enable = true;
+      settings.Resolve = {
+        MulticastDNS = "yes";
+        LLMNR = "no";
+        # Keep plain resolution as with dhcpcd/resolv.conf; AdGuard validates upstream.
+        DNSSEC = "no";
+      };
+    };
+
+    networking.firewall.allowedUDPPorts = [5353];
+
+    # resolved only does mDNS on links that enable it, and scripted networking cannot set
+    # that per link. Enable it on physical NICs (skips lo, Docker bridges, veths, VPNs);
+    # PartOf re-applies it whenever resolved restarts.
+    systemd.services.mdns-links = {
+      description = "Enable mDNS on physical network links";
+      after = ["systemd-resolved.service" "network-online.target"];
+      wants = ["network-online.target"];
+      partOf = ["systemd-resolved.service"];
+      wantedBy = ["multi-user.target" "systemd-resolved.service"];
+      path = [config.systemd.package];
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+      };
+      script = ''
+        for dev in /sys/class/net/*; do
+          [ -e "$dev/device" ] || continue
+          resolvectl mdns "''${dev##*/}" yes
+        done
+      '';
+    };
+  };
+}

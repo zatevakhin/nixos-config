@@ -7,6 +7,7 @@
     imports = [
       self.nixosModules."${hostname}-wireguard"
       self.nixosModules."${hostname}-dnsmasq"
+      self.nixosModules."${hostname}-mdns"
     ];
   };
 }

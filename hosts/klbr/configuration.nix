@@ -21,6 +21,9 @@
       self.nixosModules.tor
     ];
 
+    # Announce <host>.local only on the Wi-Fi LAN link (never Docker bridges or VPNs).
+    services.avahi.allowInterfaces = ["wlp192s0"];
+
     services.flatpak.packages = lib.mkIf config.services.flatpak.enable [
       "app.zen_browser.zen"
       "org.torproject.torbrowser-launcher"
