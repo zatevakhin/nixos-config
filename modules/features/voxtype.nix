@@ -47,13 +47,29 @@
               gguf_backend = lib.mkDefault "auto";
               # Cohere has no auto-detection; one of its 14 ISO 639-1 codes.
               language = lib.mkDefault "en";
+              # Load the model per dictation and free GPU memory afterwards.
+              on_demand_loading = lib.mkDefault true;
             };
             hotkey.enabled = false;
             whisper.language = lib.mkDefault "auto";
-            audio.feedback = {
-              enabled = true;
-              theme = "subtle";
-              volume = 0.5;
+            audio = {
+              # Long dictations: Cohere splits audio into <=35 s chunks; ~3.8 MB RAM per minute.
+              max_duration_secs = 180;
+              # Lower playing media while recording instead of talking over it.
+              duck_media = true;
+              feedback = {
+                enabled = true;
+                theme = "subtle";
+                volume = 0.5;
+              };
+            };
+            # Keep every dictation (~/.local/share/voxtype/history) so text that went to the
+            # wrong window can be found or re-sent (`voxtype history`, `voxtype paste-last`).
+            # exclude_apps cannot work on GNOME (the focused app is unknown); pause history instead.
+            history.enabled = true;
+            # Names the model consistently spells differently (case-insensitive, whole words).
+            text.replacements = {
+              "Victor" = "Viktor";
             };
             osd.enabled = false;
             output = {
