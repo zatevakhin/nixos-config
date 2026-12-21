@@ -18,6 +18,8 @@
         window-decoration = true;
         gtk-titlebar = false;
         mouse-scroll-multiplier = 0.5;
+        # io_uring keeps a pty read in flight per thread, counted as IO wait: https://github.com/ghostty-org/ghostty/discussions/3224
+        async-backend = "epoll";
       };
     };
 
