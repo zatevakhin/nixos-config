@@ -27,14 +27,20 @@
               "aptx_ll"
               "aptx_ll_duplex"
               "lc3"
+              # 16 kHz Handsfree voice; without it HFP mics fall back to 8 kHz CVSD.
+              "msbc"
             ];
             "bluez5.roles" = [
               "a2dp_sink"
               "a2dp_source"
               "bap_sink"
               "bap_source"
+              # Handsfree-only mics (DJI Mic 3) have no other profile to connect to.
+              "hfp_ag"
             ];
           };
+          # Keep headphones on A2DP when an app records, instead of dropping to call quality.
+          "wireplumber.settings"."bluetooth.autoswitch-to-headset-profile" = false;
         };
       };
 
