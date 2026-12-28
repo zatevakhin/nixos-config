@@ -51,6 +51,17 @@
           tts-voice = "af_heart";
           parallel = 1;
         };
+
+        # Qwen3-TTS 1.7B Base: clones the voice of the reference audio in each request
+        # (24 kHz, 10 languages). It has no predefined voices and ignores "voice".
+        # See llama.cpp docs/multimodal/tts.md#qwen3-tts.
+        "ggml-org/qwen3-tts-1.7b-base-q8" = {
+          hf-repo = "ggml-org/Qwen3-TTS-12Hz-1.7B-Base-GGUF:Q8_0";
+          mmproj-url = "https://huggingface.co/ggml-org/Qwen3-TTS-12Hz-1.7B-Base-GGUF/resolve/main/mmproj-Qwen3-TTS-12Hz-1.7B-Base-Q8_0.gguf";
+          load-on-startup = false;
+          ctx-size = 4096;
+          parallel = 1;
+        };
       };
     });
 
@@ -73,6 +84,8 @@
     #   POST /v1/chat/completions  model = "ggml-org/gemma-4-e2b-it-q8" | "ggml-org/gemma-4-e4b-it-q8"
     #   POST /v1/audio/speech      model = "ggml-org/kokoro-82m", {"input": "...", "voice": "af_heart"}
     #                              (WAV by default; "response_format": "pcm" for raw 16-bit samples)
+    #     clone:  model = "ggml-org/qwen3-tts-1.7b-base-q8", {"input": "...", "lang": "en",
+    #             "speaker_ref_b64": "<base64 wav/mp3>", "speaker_ref_text": "<its transcript, optional>"}
     services.llama-cpp = {
       enable = true;
       # sm_120 only: the full default CUDA arch list multiplies build time.
