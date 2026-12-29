@@ -33,7 +33,14 @@
       self.nixosModules.voxtype
     ];
 
-    programs.voxtype.package = inputs.voxtype.packages.${pkgs.stdenv.hostPlatform.system}.vulkan;
+    programs.voxtype.package = let
+      vt = inputs.voxtype.packages.${pkgs.stdenv.hostPlatform.system};
+      # Link system SQLite in the Vulkan binaries, not the outer PATH wrapper.
+      unwrapped = vt.voxtype-vulkan-unwrapped.overrideAttrs (old: {
+        buildInputs = old.buildInputs ++ [pkgs-unstable.sqlite];
+      });
+    in
+      vt.vulkan.overrideAttrs {paths = [unwrapped];};
     home-manager.users.${username} = {
       # Run Cohere's transcribe.cpp worker on the GPU; fail loudly instead of falling back to CPU.
       programs.voxtype.settings.cohere.gguf_backend = "vulkan";
@@ -48,19 +55,16 @@
 
     boot.kernelPackages = pkgs.linuxPackages_latest;
 
-    # Stay on the 595 production branch instead of 26.11's `stable` (620.73.04).
-    # 620 has open regressions matching this laptop (RTX 50 + PRIME offload, open modules,
-    # kernel 7.3, hibernate): GPU stuck suspended after hybrid-sleep or a failed hibernate
-    # (https://forums.developer.nvidia.com/t/390264), plus Wayland flip timeouts and
-    # DX11 game hangs (https://forums.developer.nvidia.com/t/388030).
-    # Revisit once a later 620.x point release settles.
+    # Chose 620.85.02 on 2026-12-28: 595 fails to compile against Linux 7.4.
+    # Hibernation is untested on lstr; the upstream GPU suspend bug remains open:
+    # https://forums.developer.nvidia.com/t/390264
     hardware.nvidia.package = lib.mkForce (config.boot.kernelPackages.nvidiaPackages.mkDriver {
-      version = "595.112.07";
-      sha256_64bit = "sha256-Gjjs1Tii2mIypzMBhAY69Z6fyUbJCMylVb0HkJhIufA=";
-      sha256_aarch64 = "sha256-7qQuOKX9xS/wpKa+bEOqsS2euJjJu182vl+6UU6bxR0=";
-      openSha256 = "sha256-nQnXGCcvo4i7eGaVft3Xc9dRUPPH0v9Zi87cfI4i/Ys=";
-      settingsSha256 = "sha256-2bWSou/9J3EojhSRXBol/+yGGu2XZ6EuCptb5qXHM14=";
-      persistencedSha256 = "sha256-cGMEUXN7WPu822zZDLTSu6Owj8VXG4PNmhe9oKqMMKI=";
+      version = "620.85.02";
+      sha256_64bit = "sha256-fk2KHmkMo9S5vVZQ0ZRQuGTvlw600Kizp038uEOV5TQ=";
+      sha256_aarch64 = "sha256-h30YwEDEoCJG7wpY3zQ9xgajWTrbn8NCvEnm/Tb4vfI=";
+      openSha256 = "sha256-pMAfJikevW482raBJdRBfqMwP9tJemA2znTVJRumPCo=";
+      settingsSha256 = "sha256-FNI2CPrH4Bwde4lHH4jiR8veuZLkz9mzJqnYfRRkMws=";
+      persistencedSha256 = "sha256-VpnStvOPKS7teaUY3enObBuDSaS4F1p71ZyXBV8T8as=";
     });
 
     services.flatpak.packages = lib.mkIf config.services.flatpak.enable [
@@ -81,6 +85,18 @@
       "org.gnome.gitlab.somas.Apostrophe"
       "io.m51.Gelly"
     ];
+
+    # Repeated oneshot starts hit start-limit-hit even after all wrappers are in place.
+    systemd.services.suid-sgid-wrappers.serviceConfig.RemainAfterExit = true;
+
+    # SearXNG can time out before DNS is ready at boot; keep retrying until it starts.
+    systemd.services.searx = {
+      unitConfig.StartLimitIntervalSec = 0;
+      serviceConfig = {
+        Restart = "on-failure";
+        RestartSec = "5s";
+      };
+    };
 
     # <laptop-hibernation>
     security.polkit.extraConfig = ''
@@ -113,7 +129,12 @@
 
     # <docker>
     nixpkgs.overlays = [
-      (self: super: {devenv = pkgs-unstable.devenv;})
+      (_: _: {
+        # devenv's Nix 2.35 fork needs the 2.35 component set (nixpkgs 8ce2e1233).
+        devenv = pkgs-unstable.devenv.override {
+          nixVersions.nixComponents_git = pkgs-unstable.nixVersions.nixComponents_2_35;
+        };
+      })
     ];
     # <docker>
 

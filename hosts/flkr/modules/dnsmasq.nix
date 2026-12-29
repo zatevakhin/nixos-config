@@ -22,6 +22,8 @@
         no-resolv = true;
         no-poll = true;
         cache-size = 1000;
+        # Don't let an erroneous upstream AAAA NXDOMAIN hide a valid IPv4 address.
+        no-negcache = true;
       };
     };
   };

@@ -8,6 +8,7 @@ in {
     modules = [
       self.nixosModules."${hostname}-configuration"
       self.nixosModules."${hostname}-hardware"
+      self.nixosModules.mt7925-firmware
       self.nixosModules."${hostname}-modules"
       self.nixosModules."${hostname}-home"
     ];
