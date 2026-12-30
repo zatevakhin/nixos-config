@@ -19,12 +19,13 @@
     ];
 
     # AdGuard owns port 53, so resolved's stub on 127.0.0.53 goes; it listens on
-    # MDNS_RESOLVER instead, and the host reads the uplink servers dhcpcd reported.
+    # MDNS_RESOLVER instead. Send host queries through the local AdGuard,
+    # which forwards only .local to that listener.
     services.resolved.settings.Resolve = {
       DNSStubListener = "no";
       DNSStubListenerExtra = MDNS_RESOLVER;
     };
-    environment.etc."resolv.conf".source = lib.mkForce "/run/systemd/resolve/resolv.conf";
+    environment.etc."resolv.conf".source = lib.mkForce (pkgs.writeText "resolv.conf" "nameserver 127.0.0.1\n");
 
     networking.firewall.allowedTCPPorts = [ADGUARD_DNS_PORT];
     networking.firewall.allowedUDPPorts = [ADGUARD_DNS_PORT];

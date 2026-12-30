@@ -1,13 +1,21 @@
 {...}: {
   # Servers: announce <hostname>.local and resolve .local with systemd-resolved instead of
   # avahi. Networking stays scripted (dhcpcd hands its DNS servers to resolved).
-  flake.nixosModules.mdns-resolved = {config, ...}: {
+  flake.nixosModules.mdns-resolved = {
+    config,
+    lib,
+    ...
+  }: {
     # NixOS supplies the resolve1 DNS/domain/revert rules for unprivileged dhcpcd.
     security.polkit.enable = true;
     systemd.services.dhcpcd = {
       wants = ["systemd-resolved.service" "polkit.service"];
       after = ["systemd-resolved.service" "polkit.service"];
     };
+
+    # Use the DNS stub for separate A and AAAA queries. With nss-resolve,
+    # nsncd can return only the first mDNS address family to reply.
+    system.nssDatabases.hosts = lib.mkForce ["mymachines" "files" "myhostname" "dns"];
 
     services.resolved = {
       enable = true;

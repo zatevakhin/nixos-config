@@ -106,9 +106,6 @@
     # <networking>
     networking.firewall.enable = lib.mkForce false;
     networking.hostName = hostname;
-    # Use resolved's DNS stub for separate A and AAAA queries. With nss-resolve,
-    # nsncd's family-neutral lookup can return only the first mDNS family to reply.
-    system.nssDatabases.hosts = lib.mkForce ["mymachines" "files" "myhostname" "dns"];
     # </networking>
 
     nixpkgs.config.allowUnfree = true;

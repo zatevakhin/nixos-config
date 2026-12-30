@@ -23,6 +23,8 @@
           virtualIps = [
             {
               addr = "192.168.1.100/32";
+              # Keep the service address out of resolved's hostname announcements.
+              scope = "host";
               dev = interface;
             }
           ];
