@@ -42,6 +42,8 @@
     nixpkgs.config.allowUnfree = true;
     # </nix>
 
+    services.journald.settings.Journal.SystemMaxUse = "200M";
+
     # Set time zone.
     time.timeZone = "Europe/Lisbon";
 

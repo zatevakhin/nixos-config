@@ -13,6 +13,11 @@
     ];
 
     boot = {
+      # Keep generation 143's kernel until the Pi 6.18 build works with glibc 2.44 headers.
+      kernelPackages = let
+        pi = inputs.nixpkgs-rpi.legacyPackages.aarch64-linux;
+      in
+        pi.linuxPackagesFor (pi.callPackage "${inputs.nixos-hardware}/raspberry-pi/common/kernel.nix" {rpiVersion = 4;});
       initrd.availableKernelModules = ["xhci_pci" "usbhid" "usb_storage"];
       loader = {
         grub.enable = false;
@@ -20,6 +25,9 @@
       };
     };
 
+    # The pinned package predates the target and buildDTBs metadata used by 26.11.
+    system.boot.loader.kernelFile = "Image";
+    hardware.deviceTree.enable = true;
     hardware.raspberry-pi.firmware = {
       enable = true; # stage firmware + DTB + config.txt onto /boot/firmware
       uboot.enable = true; # default path: U-Boot + generic-extlinux-compatible
