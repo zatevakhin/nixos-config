@@ -43,6 +43,10 @@
         theme = "auto";
         querylog.interval = "168h";
 
+        # nss-mdns checks for a unicast local zone before trying multicast.
+        # Answer only the apex SOA probe here; resolved handles host lookups.
+        user_rules = ["|local|$dnstype=SOA,dnsrewrite=NOERROR;;"];
+
         dns = {
           ratelimit = 300;
           port = ADGUARD_DNS_PORT;
