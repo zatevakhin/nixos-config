@@ -7,9 +7,9 @@
     ADGUARD_DNS_PORT = 53;
     HOME_DOMAIN = "homeworld.lan";
   in {
+    networking.firewall.allowedTCPPorts = [ADGUARD_DNS_PORT];
     networking.firewall.allowedUDPPorts = [ADGUARD_DNS_PORT];
 
-    # TODO: Limit or Move query log.
     services.adguardhome = {
       enable = true;
       mutableSettings = false;
@@ -21,6 +21,7 @@
 
         language = "en";
         theme = "auto";
+        querylog.interval = "168h";
 
         dns = {
           ratelimit = 300;
