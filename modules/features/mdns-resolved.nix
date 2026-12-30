@@ -31,7 +31,9 @@
       script = ''
         for dev in /sys/class/net/*; do
           [ -e "$dev/device" ] || continue
-          resolvectl mdns "''${dev##*/}" yes
+          [ "$(cat "$dev/type")" = 1 ] || continue
+          iface="''${dev##*/}"
+          resolvectl mdns "$iface" yes || echo "Could not enable mDNS on $iface" >&2
         done
       '';
     };
