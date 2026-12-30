@@ -8,6 +8,7 @@
     ...
   }: {
     imports = [
+      self.nixosModules.mdns-resolved
       self.nixosModules.docker
       self.nixosModules.searxng
       self.nixosModules.nano-swap
