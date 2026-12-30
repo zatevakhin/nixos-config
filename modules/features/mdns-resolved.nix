@@ -2,6 +2,13 @@
   # Servers: announce <hostname>.local and resolve .local with systemd-resolved instead of
   # avahi. Networking stays scripted (dhcpcd hands its DNS servers to resolved).
   flake.nixosModules.mdns-resolved = {config, ...}: {
+    # NixOS supplies the resolve1 DNS/domain/revert rules for unprivileged dhcpcd.
+    security.polkit.enable = true;
+    systemd.services.dhcpcd = {
+      wants = ["systemd-resolved.service" "polkit.service"];
+      after = ["systemd-resolved.service" "polkit.service"];
+    };
+
     services.resolved = {
       enable = true;
       settings.Resolve = {
