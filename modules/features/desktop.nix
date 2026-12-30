@@ -2,6 +2,7 @@
   flake.nixosModules.desktop = {...}: {
     imports = [
       self.nixosModules.networkmanager
+      self.nixosModules.mdns-avahi
       self.nixosModules.virtual-camera
       self.nixosModules.searxng
       self.nixosModules.bluetooth

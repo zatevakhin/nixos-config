@@ -11,6 +11,7 @@
       self.nixosModules.homeworld-certificate
       self.nixosModules.firewall-defaults
       self.nixosModules.openssh-defaults
+      self.nixosModules.mdns-resolved
       self.nixosModules.jellyseerr
       self.nixosModules.docker
       self.nixosModules.tmux
