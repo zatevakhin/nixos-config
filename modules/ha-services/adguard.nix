@@ -127,18 +127,23 @@
                 answer = "192.168.1.10";
                 enabled = true;
               }
+              # </machines>
+            ]
+            ++
+            # resolved synthesizes its own .local answer from all addresses,
+            # including Docker bridges. Serve only the LAN address on either owner.
+            (lib.concatMap (zone: [
               {
-                domain = "sapr.lan";
+                domain = "sapr.${zone}";
                 answer = "192.168.1.11";
                 enabled = true;
               }
               {
-                domain = "arar.lan";
+                domain = "arar.${zone}";
                 answer = "192.168.1.12";
                 enabled = true;
               }
-              # </machines>
-            ]
+            ]) ["lan" "local"])
             ++
             # Hosts that announce themselves over mDNS: <host>.lan follows <host>.local, so
             # addresses never go stale. NAS hosts above stay static (they serve DNS and the VIP).

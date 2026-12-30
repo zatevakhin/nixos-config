@@ -29,9 +29,9 @@
 
     networking.firewall.allowedUDPPorts = [5353];
 
-    # resolved only does mDNS on links that enable it, and scripted networking cannot set
-    # that per link. Enable it on physical NICs (skips lo, Docker bridges, veths, VPNs);
-    # PartOf re-applies it whenever resolved restarts.
+    # Reapply mDNS on physical Ethernet-type links after resolved restarts.
+    # This is not an allowlist: other links, including Docker bridges and veths,
+    # inherit the global MulticastDNS setting.
     systemd.services.mdns-links = {
       description = "Enable mDNS on physical network links";
       after = ["systemd-resolved.service" "network-online.target"];
