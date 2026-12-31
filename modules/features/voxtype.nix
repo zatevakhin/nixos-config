@@ -63,10 +63,12 @@
                 volume = 0.5;
               };
             };
-            # Keep every dictation (~/.local/share/voxtype/history) so text that went to the
-            # wrong window can be found or re-sent (`voxtype history`, `voxtype paste-last`).
+            # Keep a year of dictations so misplaced text can be recovered.
             # exclude_apps cannot work on GNOME (the focused app is unknown); pause history instead.
-            history.enabled = true;
+            history = {
+              enabled = true;
+              retention_days = 365;
+            };
             # Names the model consistently spells differently (case-insensitive, whole words).
             text.replacements = {
               "Victor" = "Viktor";
