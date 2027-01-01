@@ -1,0 +1,1143 @@
+diff --git a/docs/CONFIGURATION.md b/docs/CONFIGURATION.md
+index 8ff9780..aee2af6 100644
+--- a/docs/CONFIGURATION.md
++++ b/docs/CONFIGURATION.md
+@@ -5081,6 +5081,16 @@ Also save the focused window's title. Off by default because titles carry
+ email subjects, document names and URLs. Also
+ `VOXTYPE_HISTORY_RECORD_WINDOW_TITLE` and `--history-record-window-title[=BOOL]`.
+ 
++### retain_audio
++
++**Type:** Boolean
++**Default:** `false`
++
++Also keep the sound of each dictation, as 24-bit FLAC named after its entry
++in `~/.local/share/voxtype/history-audio/`. It is removed with its entry.
++Needs `ffmpeg`. While this is on, pausing history or turning it off also
++stops keeping failed recordings and undelivered text.
++
+ ### Privacy
+ 
+ - The history directory is created `0700` and every file in it `0600`.
+diff --git a/src/app/history.rs b/src/app/history.rs
+index 6232556..f7cfc26 100644
+--- a/src/app/history.rs
++++ b/src/app/history.rs
+@@ -5,7 +5,7 @@ use std::path::PathBuf;
+ use anyhow::{bail, Context};
+ use chrono::NaiveDate;
+ use serde_json::{json, Value};
+-use voxtype::history::{index, HistoryEntry, HistoryIndex, HistoryQuery, HistoryStore};
++use voxtype::history::{index, store, HistoryEntry, HistoryIndex, HistoryQuery, HistoryStore};
+ use voxtype::{config, config_set, output, HistoryAction};
+ 
+ pub(crate) async fn run(
+@@ -382,7 +382,25 @@ async fn execute(
+                 _ => unreachable!(),
+             };
+             let path = super::config_set::resolve_config_path_for_write(config_path)?;
+-            config_set::set_key(path.clone(), key, value)?;
++            let save = || config_set::set_key(path.clone(), key, value);
++            match action {
++                // A config linked into the Nix store cannot be saved. The
++                // pause must hold all the same.
++                HistoryAction::Pause => {
++                    if save().is_err() {
++                        store::hold_pause(&path)?;
++                    }
++                }
++                HistoryAction::Resume => {
++                    store::release_pause(&path)?;
++                    if config::load_config(Some(&path))?.history.paused {
++                        save()?;
++                    }
++                }
++                _ => {
++                    save()?;
++                }
++            }
+             let saved = config::load_config(Some(&path))?;
+             state(&saved, &store)
+         }
+diff --git a/src/cli/history.rs b/src/cli/history.rs
+index 19a93ff..5c975fc 100644
+--- a/src/cli/history.rs
++++ b/src/cli/history.rs
+@@ -121,9 +121,11 @@ pub enum HistoryAction {
+     /// Stop recording dictations until `voxtype history resume`
+     ///
+     /// Prevents this history collector from writing day files or search-index
+-    /// rows. Sets history.paused in the selected config; daemon CLI/environment
+-    /// overrides can take precedence. Does not disable independent legacy
+-    /// logging or normal file output.
++    /// rows, and sounds; with history.retain_audio also failed recordings and
++    /// undelivered text. Sets history.paused in the selected config, or holds
++    /// the pause in a private state file when the config is read-only; daemon
++    /// CLI/environment overrides can take precedence. Does not disable
++    /// independent legacy logging or normal file output.
+     Pause,
+ 
+     /// Start recording dictations again after `voxtype history pause`
+diff --git a/src/config/history.rs b/src/config/history.rs
+index 302a7b0..d5c01ff 100644
+--- a/src/config/history.rs
++++ b/src/config/history.rs
+@@ -45,6 +45,11 @@ pub struct HistoryConfig {
+     /// email subjects, document names and URLs.
+     #[serde(default)]
+     pub record_window_title: bool,
++
++    /// Also keep the sound of each dictation, as FLAC in
++    /// `~/.local/share/voxtype/history-audio/`. It is removed with its entry.
++    #[serde(default)]
++    pub retain_audio: bool,
+ }
+ 
+ /// The password managers excluded out of the box.
+@@ -67,6 +72,7 @@ impl Default for HistoryConfig {
+             exclude_apps: default_exclude_apps(),
+             record_app: true,
+             record_window_title: false,
++            retain_audio: false,
+         }
+     }
+ }
+@@ -183,6 +189,7 @@ mod tests {
+         assert_eq!(w.history.retention_days, 30);
+         assert!(w.history.record_app);
+         assert!(!w.history.record_window_title);
++        assert!(!w.history.retain_audio);
+         assert_eq!(w.history.exclude_apps.len(), DEFAULT_EXCLUDE_APPS.len());
+     }
+ 
+diff --git a/src/config/load.rs b/src/config/load.rs
+index ed668ae..09d5e06 100644
+--- a/src/config/load.rs
++++ b/src/config/load.rs
+@@ -189,6 +189,12 @@ pub fn load_config(path: Option<&Path>) -> Result<Config, VoxtypeError> {
+     if let Ok(value) = std::env::var("VOXTYPE_HISTORY_RECORD_WINDOW_TITLE") {
+         config.history.record_window_title = parse_bool_env(&value);
+     }
++    if config_path
++        .as_deref()
++        .is_some_and(crate::history::store::pause_held)
++    {
++        config.history.paused = true;
++    }
+ 
+     // Override from environment variables
+     // Hotkey
+diff --git a/src/config/schema.rs b/src/config/schema.rs
+index 76e9ec4..a98a763 100644
+--- a/src/config/schema.rs
++++ b/src/config/schema.rs
+@@ -2960,6 +2960,16 @@ pub const CONFIG_KEYS: &[KeySpec] = &[
+         "Also save the focused window's title. Off by default: titles can hold email subjects, document names and URLs.",
+     )
+     .live(),
++    spec(
++        "history.retain_audio",
++        "history",
++        "retain_audio",
++        KeyType::Bool,
++        "History",
++        "Keep the sound",
++        "Also keep the sound of each dictation as FLAC in ~/.local/share/voxtype/history-audio/, as long as its entry. Needs ffmpeg.",
++    )
++    .live(),
+ ];
+ 
+ // ---------------------------------------------------------------------------
+@@ -3741,6 +3751,7 @@ pub fn resolve(key: &str, cfg: &Config) -> Option<Json> {
+         "history.exclude_apps" => json!(cfg.history.exclude_apps.join(",")),
+         "history.record_app" => json!(cfg.history.record_app),
+         "history.record_window_title" => json!(cfg.history.record_window_title),
++        "history.retain_audio" => json!(cfg.history.retain_audio),
+ 
+         _ => return None,
+     };
+diff --git a/src/daemon.rs b/src/daemon.rs
+index 617a5e8..c44daa9 100644
+--- a/src/daemon.rs
++++ b/src/daemon.rs
+@@ -1696,6 +1696,15 @@ impl Daemon {
+             .map(|pending| pending.delivery_context())
+     }
+ 
++    /// With `retain_audio`, pausing history or turning it off covers failed
++    /// recordings and undelivered text too, so that one step keeps a password
++    /// said aloud off the disk. Without it they follow their own settings.
++    fn history_withholds(&self) -> bool {
++        let mut history = self.history.lock().unwrap_or_else(|e| e.into_inner());
++        let settings = history.refresh();
++        settings.retain_audio && !settings.recording()
++    }
++
+     /// Copy facts reported by the engine selected for this recording.
+     fn history_transcriber_metadata(&self, engine: &dyn Transcriber) {
+         let metadata = engine.runtime_metadata();
+@@ -2596,7 +2605,10 @@ impl Daemon {
+         if let Some(mut capture) = audio_capture.take() {
+             match capture.stop().await {
+                 Ok(samples) => {
+-                    self.history_note(|pending| pending.entry.audio_ms = samples.len() as u64 / 16);
++                    self.history_note(|pending| {
++                        pending.entry.audio_ms = samples.len() as u64 / 16;
++                        pending.audio(&samples);
++                    });
+                     // Kept for `end_streaming`, which recovers the dictation
+                     // from it if the backend fails before typing anything.
+                     self.streaming_recovery_audio = samples;
+@@ -2920,7 +2932,10 @@ impl Daemon {
+         // Batch output resolves its file target from one-shot overrides
+         // that the streaming start already consumed; carry it across.
+         self.streaming_recovery_file_output_path = file_output_path;
+-        self.history_note(|p| p.transcribing(samples.len()));
++        self.history_note(|p| {
++            p.transcribing(samples.len());
++            p.audio(&samples);
++        });
+ 
+         let audio_duration = samples.len() as f32 / 16000.0;
+         if audio_duration < 0.3 {
+@@ -3588,7 +3603,7 @@ impl Daemon {
+             return;
+         }
+         let audio = audio.clone();
+-        let keep = self.config.audio.keep_failed_recordings;
++        let keep = self.config.audio.keep_failed_recordings && !self.history_withholds();
+         let saved =
+             tokio::task::spawn_blocking(move || crate::failed_recording::keep(keep, &audio))
+                 .await
+@@ -3608,7 +3623,10 @@ impl Daemon {
+                         Lifetime::UntilClosed
+                     }
+                     None => {
+-                        tracing::info!("Recording not kept: [audio] keep_failed_recordings is off");
++                        tracing::info!(
++                            "Recording not kept: [audio] keep_failed_recordings is off, \
++                             or history is paused or off"
++                        );
+                         Lifetime::Millis(10000)
+                     }
+                 };
+@@ -5572,7 +5590,10 @@ impl Daemon {
+ 
+         let audio_duration = accumulated_audio.len() as f32 / 16000.0;
+         self.active_transcriber = Some(transcriber.clone());
+-        self.history_note(|p| p.transcribing(accumulated_audio.len()));
++        self.history_note(|p| {
++            p.transcribing(accumulated_audio.len());
++            p.audio(&accumulated_audio);
++        });
+         tracing::info!(
+             "Finishing eager recording: {:.1}s of audio, {} chunks already transcribed",
+             audio_duration,
+@@ -5720,7 +5741,10 @@ impl Daemon {
+             match stop_result {
+                 Ok(samples) => {
+                     let audio_duration = samples.len() as f32 / 16000.0;
+-                    self.history_note(|p| p.transcribing(samples.len()));
++                    self.history_note(|p| {
++                        p.transcribing(samples.len());
++                        p.audio(&samples);
++                    });
+ 
+                     // Skip if too short (likely accidental press)
+                     if audio_duration < 0.3 {
+@@ -6308,7 +6332,7 @@ impl Daemon {
+                             &report,
+                             &e,
+                             &final_text,
+-                            self.config.output.keep_undelivered_text,
++                            self.config.output.keep_undelivered_text && !self.history_withholds(),
+                         )
+                         .await;
+                     } else {
+@@ -9418,6 +9442,105 @@ while True:
+         assert_eq!(pending.entry.raw_text, "um plain text");
+     }
+ 
++    struct ShortCapture(Vec<f32>);
++
++    #[async_trait::async_trait]
++    impl AudioCapture for ShortCapture {
++        async fn start(
++            &mut self,
++        ) -> std::result::Result<tokio::sync::mpsc::Receiver<Vec<f32>>, crate::error::AudioError>
++        {
++            Ok(tokio::sync::mpsc::channel(1).1)
++        }
++        async fn stop(&mut self) -> std::result::Result<Vec<f32>, crate::error::AudioError> {
++            Ok(std::mem::take(&mut self.0))
++        }
++        async fn get_samples(&mut self) -> Vec<f32> {
++            Vec::new()
++        }
++    }
++
++    /// The samples reach the history from the daemon's own stop path, and a
++    /// pause keeps a failed recording off the disk as well.
++    #[tokio::test]
++    async fn history_keeps_the_sound_and_a_pause_keeps_none() {
++        let scratch = TempDir::new().unwrap();
++        if !crate::test_support::own_process(
++            "daemon::tests::history_keeps_the_sound_and_a_pause_keeps_none",
++            |child| {
++                child
++                    .env("HOME", scratch.path())
++                    .env("XDG_RUNTIME_DIR", scratch.path().join("runtime"))
++                    .env("XDG_STATE_HOME", scratch.path().join("state"))
++                    .env("XDG_CONFIG_HOME", scratch.path().join("config"))
++                    .env("XDG_DATA_HOME", scratch.path().join("data"))
++                    .env("RUST_MIN_STACK", "16777216")
++                    .env_remove("DBUS_SESSION_BUS_ADDRESS")
++                    .env_remove("WAYLAND_DISPLAY")
++                    .env_remove("DISPLAY");
++            },
++        ) {
++            return;
++        }
++        let t = tempfile::tempdir().unwrap();
++        let mut daemon = history_daemon(t.path());
++        let set = |daemon: &mut Daemon, retain_audio, paused| {
++            daemon.config.history.retain_audio = retain_audio;
++            daemon.config.history.paused = paused;
++            daemon.history = Arc::new(std::sync::Mutex::new(
++                crate::history::recorder::Recorder::with_paths(
++                    daemon.config.history.clone(),
++                    t.path().join("history"),
++                    t.path().join("index.db"),
++                ),
++            ));
++        };
++        let recording = || State::Recording {
++            started_at: std::time::Instant::now(),
++            model_override: None,
++        };
++        if which::which("ffmpeg").is_ok() {
++            set(&mut daemon, true, false);
++            let (finished, receiver) = std::sync::mpsc::channel();
++            daemon.history.lock().unwrap().test_finished = Some(finished);
++            let mut state = recording();
++            daemon.begin_osd_session(&state);
++            let mut capture: Option<Box<dyn AudioCapture>> =
++                Some(Box::new(ShortCapture(vec![0.1; 1_600])));
++            daemon
++                .start_transcription_task(&mut state, &mut capture, None)
++                .await;
++            tokio::task::spawn_blocking(move || {
++                receiver.recv_timeout(Duration::from_secs(10)).unwrap()
++            })
++            .await
++            .unwrap();
++            let entries = wait_for_entries(t.path(), 1).await;
++            let sound = format!("history-audio/{}.flac", entries[0].id);
++            assert!(t.path().join(sound).exists());
++        }
++
++        let failed = crate::failed_recording::dir();
++        // The last one: without retain_audio a pause changes nothing here.
++        for (retain_audio, paused, kept) in [
++            (true, true, false),
++            (true, false, true),
++            (false, true, true),
++        ] {
++            let _ = std::fs::remove_dir_all(&failed);
++            set(&mut daemon, retain_audio, paused);
++            daemon.begin_osd_session(&recording());
++            let mut state = State::Transcribing {
++                audio: vec![0.1; 16_000],
++            };
++            let error = crate::error::TranscribeError::InferenceFailed("synthetic".into());
++            daemon
++                .handle_transcription_result(&mut state, Ok(Err(error)))
++                .await;
++            assert_eq!(failed.exists(), kept, "{retain_audio} {paused}");
++        }
++    }
++
+     #[tokio::test]
+     async fn history_off_records_nothing() {
+         let t = tempfile::tempdir().unwrap();
+diff --git a/src/failed_recording.rs b/src/failed_recording.rs
+index 8cbffa2..15c2209 100644
+--- a/src/failed_recording.rs
++++ b/src/failed_recording.rs
+@@ -67,7 +67,7 @@ pub fn notice_body(saved: Option<&Path>) -> String {
+             path.display()
+         ),
+         None => "The recording was not kept, so it can't be retried \
+-                 ([audio] keep_failed_recordings is off)."
++                 ([audio] keep_failed_recordings is off, or history is paused or off)."
+             .to_string(),
+     }
+ }
+diff --git a/src/history/audio.rs b/src/history/audio.rs
+new file mode 100644
+index 0000000..4e7c2e7
+--- /dev/null
++++ b/src/history/audio.rs
+@@ -0,0 +1,110 @@
++//! The sound of a dictation as lossless FLAC, encoded by `ffmpeg`.
++
++use std::io::{self, Read, Write};
++use std::path::Path;
++use std::process::{Command, Stdio};
++use std::time::{Duration, Instant};
++
++const SAMPLE_RATE: &str = "16000";
++
++/// How long ffmpeg may take. Three minutes of speech need well under a second.
++const TIMEOUT: Duration = Duration::from_secs(20);
++
++/// 24-bit PCM, the most FLAC holds in every ffmpeg. Whatever a 16- or 24-bit
++/// microphone delivered comes back exactly.
++fn to_s24le(samples: &[f32]) -> Vec<u8> {
++    const FULL: f32 = 8_388_608.0;
++    let mut pcm = Vec::with_capacity(samples.len() * 3);
++    for &s in samples {
++        let value = (s * FULL).round().clamp(-FULL, FULL - 1.0) as i32;
++        pcm.extend_from_slice(&value.to_le_bytes()[..3]);
++    }
++    pcm
++}
++
++/// Encode 16 kHz mono `samples` over the existing file `out`. On an error the
++/// file holds nothing usable.
++pub(super) fn encode_flac(ffmpeg: &Path, samples: &[f32], out: &Path) -> io::Result<()> {
++    encode_within(TIMEOUT, ffmpeg, samples, out)
++}
++
++fn encode_within(timeout: Duration, ffmpeg: &Path, samples: &[f32], out: &Path) -> io::Result<()> {
++    let pcm = to_s24le(samples);
++    let mut child = Command::new(ffmpeg)
++        .args(["-hide_banner", "-loglevel", "error", "-nostdin"])
++        .args(["-f", "s24le", "-ar", SAMPLE_RATE, "-ac", "1"])
++        .args(["-i", "pipe:0", "-c:a", "flac", "-f", "flac", "-y"])
++        .arg(out)
++        .stdin(Stdio::piped())
++        .stdout(Stdio::null())
++        .stderr(Stdio::piped())
++        .spawn()
++        .map_err(|e| io::Error::new(e.kind(), format!("could not run ffmpeg: {e}")))?;
++    // Fed from a thread, so an encoder that stops reading cannot hold up the
++    // history behind it.
++    let stdin = child.stdin.take();
++    let feeder = std::thread::spawn(move || stdin.map_or(Ok(()), |mut pipe| pipe.write_all(&pcm)));
++    let deadline = Instant::now() + timeout;
++    let status = loop {
++        match child.try_wait()? {
++            Some(status) => break status,
++            None if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),
++            None => {
++                let _ = child.kill();
++                let _ = child.wait();
++                return Err(io::Error::new(
++                    io::ErrorKind::TimedOut,
++                    "ffmpeg did not finish",
++                ));
++            }
++        }
++    };
++    if !status.success() {
++        let mut detail = String::new();
++        if let Some(mut stderr) = child.stderr.take() {
++            let _ = stderr.read_to_string(&mut detail);
++        }
++        let detail = detail.lines().next().unwrap_or_default();
++        return Err(io::Error::other(format!("ffmpeg {status}: {detail}")));
++    }
++    feeder
++        .join()
++        .map_err(|_| io::Error::other("the encoder thread panicked"))?
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn samples_from_a_16_or_24_bit_source_are_exact() {
++        let source = [-8_388_608i32, -32_768, -257, -1, 0, 1, 256, 8_388_607];
++        let samples: Vec<f32> = source.iter().map(|&v| v as f32 / 8_388_608.0).collect();
++        let back: Vec<i32> = to_s24le(&samples)
++            .chunks(3)
++            .map(|b| i32::from_le_bytes([0, b[0], b[1], b[2]]) >> 8)
++            .collect();
++        assert_eq!(back, source);
++        assert_eq!(to_s24le(&[2.0, -2.0]), [255, 255, 127, 0, 0, 128]);
++    }
++
++    #[test]
++    fn an_encoder_that_fails_or_hangs_is_an_error() {
++        let dir = tempfile::tempdir().unwrap();
++        let out = dir.path().join("out.flac");
++        // More than a pipe holds, so an encoder that reads nothing blocks.
++        let samples = vec![0.1; 100_000];
++        let run = |body: &str| {
++            let ffmpeg = dir.path().join("ffmpeg");
++            crate::test_support::write_script(&ffmpeg, &format!("#!/bin/sh\n{body}\n"));
++            encode_within(Duration::from_millis(300), &ffmpeg, &samples, &out).unwrap_err()
++        };
++        let failed = run("cat >/dev/null; echo 'disk full' >&2; exit 1").to_string();
++        assert!(failed.contains("disk full"), "{failed}");
++        assert_eq!(run("exec sleep 30").kind(), io::ErrorKind::TimedOut);
++        // Success without having read the sound is not success.
++        assert_eq!(run("exit 0").kind(), io::ErrorKind::BrokenPipe);
++        let missing = encode_flac(Path::new("/nonexistent/ffmpeg"), &samples, &out).unwrap_err();
++        assert_eq!(missing.kind(), io::ErrorKind::NotFound);
++    }
++}
+diff --git a/src/history/mod.rs b/src/history/mod.rs
+index 3b9d5a1..4462fce 100644
+--- a/src/history/mod.rs
++++ b/src/history/mod.rs
+@@ -5,10 +5,12 @@
+ //! - [`store`]: the day files, their permissions, atomic rewrites,
+ //!   compression and retention.
+ //! - [`index`]: the contentless FTS5 search index beside the meetings'.
++//! - [`audio`]: the sound of a dictation as FLAC, with `retain_audio`.
+ //! - [`recorder`]: the daemon's side, building and writing entries.
+ //! - [`focus`]: which app has focus, for `app` and `exclude_apps`.
+ //! - [`suggest`]: the text replacement a correction implies.
+ 
++pub mod audio;
+ pub mod entry;
+ pub mod focus;
+ pub mod index;
+diff --git a/src/history/recorder.rs b/src/history/recorder.rs
+index e1b9ee9..d6f3cf5 100644
+--- a/src/history/recorder.rs
++++ b/src/history/recorder.rs
+@@ -33,6 +33,9 @@ pub struct Pending {
+     start_window: Option<tokio::task::JoinHandle<Option<FocusedWindow>>>,
+     delivery_context: DeliveryContext,
+     privacy_generation: Option<u64>,
++    /// Whether `retain_audio` was on at the start, and the samples to keep.
++    retain_audio: bool,
++    audio: Vec<f32>,
+ }
+ 
+ /// Focus observed at delivery boundaries, not later background-writer focus.
+@@ -82,6 +85,13 @@ impl Pending {
+         self.transcribe_started.get_or_insert_with(Instant::now);
+     }
+ 
++    /// The recorded samples, kept in memory until the entry is written.
++    pub fn audio(&mut self, samples: &[f32]) {
++        if self.retain_audio {
++            self.audio = samples.to_vec();
++        }
++    }
++
+     /// Transcription finished.
+     pub fn transcribed(&mut self) {
+         if let Some(t) = self.transcribe_started {
+@@ -114,8 +124,9 @@ pub struct Recorder {
+     /// `--config`, or `None` for the usual lookup.
+     config_path: Option<PathBuf>,
+     settings: HistoryConfig,
+-    /// The config file as last read: modification time and size.
+-    seen: Option<(SystemTime, u64)>,
++    /// The config file as last read: modification time and size, and whether
++    /// a pause was held beside it.
++    seen: Option<(SystemTime, u64, bool)>,
+     store_dir: PathBuf,
+     index_db: PathBuf,
+     last_maintenance: Option<NaiveDate>,
+@@ -164,9 +175,11 @@ impl Recorder {
+             .or_else(Config::resolve_existing_path)
+     }
+ 
+-    fn file_stamp(&self) -> Option<(SystemTime, u64)> {
+-        let meta = std::fs::metadata(self.file_path()?).ok()?;
+-        Some((meta.modified().ok()?, meta.len()))
++    fn file_stamp(&self) -> Option<(SystemTime, u64, bool)> {
++        let path = self.file_path()?;
++        let meta = std::fs::metadata(&path).ok()?;
++        let held = super::store::pause_held(&path);
++        Some((meta.modified().ok()?, meta.len(), held))
+     }
+ 
+     /// Re-read `[history]` if the config file changed since it was last
+@@ -241,6 +254,8 @@ impl Recorder {
+             start_window,
+             delivery_context: DeliveryContext::default(),
+             privacy_generation,
++            retain_audio: self.settings.retain_audio,
++            audio: Vec::new(),
+         })
+     }
+ 
+@@ -277,9 +292,11 @@ impl Recorder {
+             };
+             let destinations = pending.delivery_context.windows();
+             let privacy_generation = pending.privacy_generation;
++            let samples = pending.audio;
+             let mut entry = pending.entry;
+             let result = tokio::task::spawn_blocking(move || {
+                 let mut retention = 0;
++                let mut retain_audio = false;
+                 let written = write(&store_dir, &index_db, &mut entry, |entry| {
+                     let path = write_guard.file_path();
+                     let privacy = path
+@@ -304,11 +321,19 @@ impl Recorder {
+                         return Ok(None);
+                     }
+                     retention = settings.retention_days;
++                    retain_audio = settings.retain_audio;
+                     Ok(Some(privacy))
+                 })?;
+                 if !written {
+                     return Ok(None);
+                 }
++                // Only once the entry is on disk. A cancelled dictation has
++                // no text in its entry either.
++                if retain_audio && !samples.is_empty() && entry.outcome != Outcome::Cancelled {
++                    if let Err(e) = HistoryStore::at(&store_dir).save_audio(&entry.id, &samples) {
++                        tracing::warn!("Could not keep the sound of {}: {}", entry.id, e);
++                    }
++                }
+                 if maintain {
+                     maintenance(&store_dir, &index_db, retention, today);
+                 }
+@@ -471,7 +496,7 @@ fn write<G>(
+ 
+ /// Retention and compression, then drop index rows for removed days.
+ pub fn maintenance(store_dir: &Path, index_db: &Path, retention_days: u32, today: NaiveDate) {
+-    if !store_dir.exists() {
++    if !store_dir.exists() && !store_dir.with_file_name("history-audio").exists() {
+         return;
+     }
+     let store = match HistoryStore::open(store_dir) {
+@@ -828,4 +853,100 @@ mod tests {
+     async fn privacy_change_storage_lock_resume_does_not_resurrect_a_paused_dictation() {
+         privacy_change_while_writer_waits_on_storage_lock("history.paused", "true", true).await;
+     }
++
++    fn keeping_sound() -> HistoryConfig {
++        HistoryConfig {
++            retain_audio: true,
++            ..on()
++        }
++    }
++
++    #[tokio::test]
++    async fn the_sound_is_kept_only_when_asked_and_only_with_an_entry() {
++        if which::which("ffmpeg").is_err() {
++            eprintln!("skipping: no ffmpeg");
++            return;
++        }
++        let run = |settings: HistoryConfig, window: Option<FocusedWindow>, outcome| async move {
++            let (t, mut r) = recorder(settings);
++            let mut p = r.begin().unwrap();
++            p.audio(&[0.25; 16_000]);
++            p.outcome(outcome, None);
++            p.delivery_context.0.lock().unwrap().push(window);
++            let name = format!("{}.flac", p.entry.id);
++            r.commit(p).unwrap().await.unwrap();
++            let dir = t.path().join("history-audio");
++            (dir.join(name).exists(), dir.exists())
++        };
++        let done = Outcome::Delivered;
++        assert_eq!(run(keeping_sound(), None, done).await, (true, true));
++        assert_eq!(run(on(), None, done).await, (false, false));
++        let excluded = window("org.keepassxc.KeePassXC", "x");
++        assert_eq!(
++            run(keeping_sound(), excluded, done).await,
++            (false, false),
++            "an excluded app"
++        );
++        assert_eq!(
++            run(keeping_sound(), None, Outcome::Cancelled).await,
++            (false, false),
++            "a cancelled dictation"
++        );
++    }
++
++    #[tokio::test]
++    async fn a_sound_that_cannot_be_written_costs_one_warning_and_not_the_entry() {
++        if !crate::test_support::own_process(
++            "history::recorder::tests::a_sound_that_cannot_be_written_costs_one_warning_and_not_the_entry",
++            |child| {
++                child.env("PATH", "");
++            },
++        ) {
++            return;
++        }
++        let log = crate::test_support::LogCapture::for_process(tracing::Level::INFO);
++        let (t, mut r) = recorder(keeping_sound());
++        let mut p = r.begin().unwrap();
++        p.audio(&[0.25; 16_000]);
++        p.texts("synthetic secret", "Synthetic secret.");
++        p.outcome(Outcome::Delivered, None);
++        r.commit(p).unwrap().await.unwrap();
++        let entries = HistoryStore::at(t.path().join("history")).all().unwrap();
++        assert_eq!(entries[0].text, "Synthetic secret.");
++        let log = log.text();
++        assert_eq!(log.matches("WARN").count(), 1, "{log}");
++        assert!(log.contains("could not run ffmpeg"), "{log}");
++        assert!(!log.to_lowercase().contains("secret"), "{log}");
++    }
++
++    #[tokio::test]
++    async fn a_held_pause_covers_text_and_sound_until_released() {
++        use crate::history::store::{hold_pause, release_pause};
++        let t = tempfile::tempdir().unwrap();
++        let path = t.path().join("config.toml");
++        std::fs::write(&path, "[history]\nenabled = true\nretain_audio = true\n").unwrap();
++        let start = || {
++            let config = crate::config::load_config(Some(&path)).unwrap();
++            let mut r = Recorder::new(&config, Some(path.clone()));
++            r.store_dir = t.path().join("history");
++            r.index_db = t.path().join("index.db");
++            r
++        };
++        let mut r = start();
++        let mut p = r.begin().unwrap();
++        p.audio(&[0.25; 16_000]);
++        p.outcome(Outcome::Delivered, None);
++
++        hold_pause(&path).unwrap();
++        // The one in flight is dropped, the next one never starts, also in a
++        // daemon started during the pause.
++        assert!(r.commit(p).is_none());
++        assert!(r.begin().is_none());
++        assert!(start().begin().is_none());
++        assert!(!r.store_dir.exists() && !t.path().join("history-audio").exists());
++
++        release_pause(&path).unwrap();
++        assert!(r.begin().is_some());
++        assert!(start().begin().is_some());
++    }
+ }
+diff --git a/src/history/store.rs b/src/history/store.rs
+index 4abc0f0..44a80e7 100644
+--- a/src/history/store.rs
++++ b/src/history/store.rs
+@@ -5,6 +5,8 @@
+ //!   2026-11-14.jsonl                         0600, today, appended to
+ //!   2026-11-01.jsonl.gz                      0600, older than a week
+ //!   .lock                                    flock(2) between writers
++//! ~/.local/share/voxtype/history-audio/      0700, with `retain_audio`
++//!   20261114-093012-a1b2c3.flac              0600, the sound of that entry
+ //! ```
+ //!
+ //! The files are the record; the search index is derived from them and can
+@@ -13,6 +15,10 @@
+ //! over the old one, fsync the directory. A crash before the rename leaves the
+ //! old file intact and a stray temporary file, which the next open removes.
+ //! Retention removes whole day files.
++//!
++//! A sound is written after its entry and removed before it, both under the
++//! directory lock, so a crash can leave an entry without its sound but never
++//! a sound without its entry. [`HistoryStore::prune`] removes strays.
+ 
+ use std::fs::{self, File, OpenOptions};
+ use std::io::{self, BufRead, BufReader, Read, Write};
+@@ -249,6 +255,49 @@ pub(crate) fn advance_privacy_generation(config_path: &Path) -> io::Result<()> {
+     sync_dir(&dir)
+ }
+ 
++/// Where a pause is kept when the config cannot be saved: NixOS and Home
++/// Manager link it into the read-only Nix store. One file whichever config is
++/// in use, because after a system switch that link names another file.
++fn pause_file(config_path: &Path) -> io::Result<PathBuf> {
++    Ok(control_root(&config_identity(config_path)?)
++        .join("history-control")
++        .join("paused"))
++}
++
++/// Whether [`hold_pause`] is in force. The recorder also needs the privacy
++/// lock beside the file, so it records nothing when this cannot be read.
++pub(crate) fn pause_held(config_path: &Path) -> bool {
++    pause_file(config_path).is_ok_and(|path| path.exists())
++}
++
++/// Pause history without changing the config, until [`release_pause`].
++/// Dictations in flight are dropped, as when the config is saved.
++pub fn hold_pause(config_path: &Path) -> io::Result<()> {
++    let _privacy = privacy_lock(config_path)?;
++    advance_privacy_generation(config_path)?;
++    let path = pause_file(config_path)?;
++    create_private(&path, false)?.sync_all()?;
++    sync_dir(path.parent().unwrap_or(&path))
++}
++
++/// End a pause made by [`hold_pause`], if there is one.
++pub fn release_pause(config_path: &Path) -> io::Result<()> {
++    if !pause_held(config_path) {
++        return Ok(());
++    }
++    let _privacy = privacy_lock(config_path)?;
++    let path = pause_file(config_path)?;
++    remove_if_present(&path)?;
++    sync_dir(path.parent().unwrap_or(&path))
++}
++
++fn remove_if_present(path: &Path) -> io::Result<()> {
++    match fs::remove_file(path) {
++        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
++        _ => Ok(()),
++    }
++}
++
+ #[cfg(test)]
+ static LOCK_OBSERVERS: std::sync::Mutex<Vec<(PathBuf, std::sync::mpsc::Sender<()>)>> =
+     std::sync::Mutex::new(Vec::new());
+@@ -626,9 +675,96 @@ impl HistoryStore {
+         Ok(after)
+     }
+ 
+-    /// Delete an entry. Returns it, or `None` when no entry has that ID.
++    /// Delete an entry and its sound. Returns it, or `None` when no entry has
++    /// that ID. The entry stays if its sound cannot be removed.
+     pub fn delete(&self, id: &str) -> io::Result<Option<HistoryEntry>> {
+-        self.rewrite_entry(id, |_| None)
++        let mut sound = Ok(());
++        let deleted = self.rewrite_entry(id, |entry| {
++            sound = remove_if_present(&self.audio_path(&entry.id));
++            sound.is_err().then_some(entry)
++        })?;
++        sound.map(|()| deleted)
++    }
++
++    /// Where the sounds are kept: `history-audio` beside the history.
++    fn audio_dir(&self) -> PathBuf {
++        self.dir.with_file_name("history-audio")
++    }
++
++    fn audio_path(&self, id: &str) -> PathBuf {
++        self.audio_dir().join(format!("{id}.flac"))
++    }
++
++    /// Keep the sound of a recorded entry (16 kHz mono). Writes nothing when
++    /// the entry is gone again.
++    pub(crate) fn save_audio(&self, id: &str, samples: &[f32]) -> io::Result<()> {
++        self.save_audio_with(Path::new("ffmpeg"), id, samples)
++    }
++
++    fn save_audio_with(&self, ffmpeg: &Path, id: &str, samples: &[f32]) -> io::Result<()> {
++        let _lock = DirLock::take(&self.dir)?;
++        if self.find(id)?.is_none() {
++            return Ok(());
++        }
++        let dir = self.audio_dir();
++        ensure_private_dir(&dir)?;
++        let temp = tempfile::Builder::new()
++            .prefix(TEMP_PREFIX)
++            .tempfile_in(&dir)?;
++        temp.as_file()
++            .set_permissions(fs::Permissions::from_mode(FILE_MODE))?;
++        super::audio::encode_flac(ffmpeg, samples, temp.path())?;
++        temp.as_file().sync_all()?;
++        temp.persist(self.audio_path(id)).map_err(|e| e.error)?;
++        sync_dir(&dir)
++    }
++
++    /// Remove temporary files and every sound `keep` does not want, given its
++    /// entry ID and day. Call while holding the directory lock.
++    fn retain_audio(
++        &self,
++        mut keep: impl FnMut(&str, NaiveDate) -> io::Result<bool>,
++    ) -> io::Result<()> {
++        let dir = self.audio_dir();
++        let files = match fs::read_dir(&dir) {
++            Ok(files) => files,
++            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
++            Err(e) => return Err(e),
++        };
++        for file in files {
++            let file = file?;
++            let name = file.file_name();
++            let name = name.to_string_lossy();
++            let id = name.strip_suffix(".flac").unwrap_or_default();
++            let remove = match day_of_id(id) {
++                Some(day) => !keep(id, day)?,
++                None => name.starts_with(TEMP_PREFIX),
++            };
++            if remove {
++                remove_if_present(&file.path())?;
++            }
++        }
++        sync_dir(&dir)
++    }
++
++    /// Remove sounds without an entry. A line this build cannot read still
++    /// counts as an entry, since rewriting a day keeps it.
++    fn remove_stray_audio(&self) -> io::Result<()> {
++        if !self.audio_dir().exists() {
++            return Ok(());
++        }
++        self.ensure_dir()?;
++        let _lock = DirLock::take(&self.dir)?;
++        let mut days = std::collections::HashMap::new();
++        self.retain_audio(|id, day| {
++            if let std::collections::hash_map::Entry::Vacant(slot) = days.entry(day) {
++                slot.insert(match self.day_file(day)? {
++                    Some(file) => Self::read_lines(&file)?,
++                    None => Vec::new(),
++                });
++            }
++            Ok(days[&day].iter().any(|line| line.contains(id)))
++        })
+     }
+ 
+     /// The most recent entries, newest first.
+@@ -656,14 +792,15 @@ impl HistoryStore {
+         Ok(out)
+     }
+ 
+-    /// Remove whole days: every day before `before`, or every day when
+-    /// `before` is `None`. Returns the days removed.
++    /// Remove whole days with their sounds: every day before `before`, or
++    /// every day when `before` is `None`. Returns the days removed.
+     pub fn clear(&self, before: Option<NaiveDate>) -> io::Result<Vec<NaiveDate>> {
+-        if !self.dir.exists() {
++        if !self.dir.exists() && !self.audio_dir().exists() {
+             return Ok(Vec::new());
+         }
+         self.ensure_dir()?;
+         let _lock = DirLock::take(&self.dir)?;
++        self.retain_audio(|_, day| Ok(before.is_some_and(|b| day >= b)))?;
+         let mut removed = Vec::new();
+         for day in self.days()? {
+             if before.is_none_or(|b| day.date < b) {
+@@ -686,8 +823,15 @@ impl HistoryStore {
+     }
+ 
+     /// Remove days older than `retention_days` (counting `today` as the
+-    /// first). `0` keeps everything. Returns the days removed.
++    /// first). `0` keeps everything. Returns the days removed. Sounds without
++    /// an entry go whatever their age.
+     pub fn prune(&self, retention_days: u32, today: NaiveDate) -> io::Result<Vec<NaiveDate>> {
++        let strays = self.remove_stray_audio();
++        let removed = self.prune_days(retention_days, today)?;
++        strays.map(|()| removed)
++    }
++
++    fn prune_days(&self, retention_days: u32, today: NaiveDate) -> io::Result<Vec<NaiveDate>> {
+         if retention_days == 0 {
+             return Ok(Vec::new());
+         }
+@@ -1005,4 +1149,142 @@ mod tests {
+             assert_eq!(parse_day_name(bad), None, "{bad}");
+         }
+     }
++
++    /// A second of sound that is not trivially compressible.
++    fn sound() -> Vec<f32> {
++        (0..16_000)
++            .map(|i| ((i * i) as f32 * 0.0007).sin() * 0.4)
++            .collect()
++    }
++
++    fn sounds(store: &HistoryStore) -> Vec<String> {
++        let mut names: Vec<String> = fs::read_dir(store.audio_dir())
++            .map(|dir| {
++                dir.map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
++                    .collect()
++            })
++            .unwrap_or_default();
++        names.sort();
++        names
++    }
++
++    /// Needs ffmpeg on PATH, as the daemon does.
++    #[test]
++    fn a_sound_is_private_and_decodes_to_the_same_samples() {
++        if !crate::test_support::own_process(
++            "history::store::tests::a_sound_is_private_and_decodes_to_the_same_samples",
++            |_| {},
++        ) {
++            return;
++        }
++        if which::which("ffmpeg").is_err() {
++            eprintln!("skipping: no ffmpeg");
++            return;
++        }
++        // SAFETY: umask only sets this process's mask, and it is a test's own.
++        unsafe { libc::umask(0) };
++        let (_t, store) = store();
++        fs::create_dir(store.audio_dir()).unwrap();
++        assert_eq!(mode(&store.audio_dir()), 0o777);
++        let e = entry_on(2026, 11, 14, 9, "first");
++        store.append(&e).unwrap();
++        store.save_audio(&e.id, &sound()).unwrap();
++
++        let path = store.audio_path(&e.id);
++        assert_eq!(sounds(&store), [format!("{}.flac", e.id)]);
++        assert_eq!(mode(&path), 0o600);
++        assert_eq!(mode(&store.audio_dir()), 0o700);
++        let decoded = std::process::Command::new("ffmpeg")
++            .args(["-loglevel", "error", "-i"])
++            .arg(&path)
++            .args(["-f", "s24le", "-"])
++            .output()
++            .unwrap();
++        let expected: Vec<u8> = sound()
++            .iter()
++            .flat_map(|s| ((s * 8_388_608.0).round() as i32).to_le_bytes()[..3].to_vec())
++            .collect();
++        assert!(decoded.stdout == expected, "the sound changed");
++    }
++
++    #[test]
++    fn no_sound_without_an_entry_and_no_half_file_after_a_failure() {
++        let (t, store) = store();
++        let e = entry_on(2026, 11, 14, 9, "first");
++        // Not recorded, or deleted before the sound was written.
++        store.save_audio(&e.id, &sound()).unwrap();
++        assert!(!store.audio_dir().exists());
++
++        store.append(&e).unwrap();
++        let ffmpeg = t.path().join("ffmpeg");
++        crate::test_support::write_script(
++            &ffmpeg,
++            "#!/bin/sh\nfor out; do :; done\necho half >\"$out\"\ncat >/dev/null\nexit 1\n",
++        );
++        assert!(store.save_audio_with(&ffmpeg, &e.id, &sound()).is_err());
++        assert!(sounds(&store).is_empty(), "{:?}", sounds(&store));
++        assert!(store.find(&e.id).unwrap().is_some());
++    }
++
++    #[test]
++    fn a_sound_goes_with_its_entry() {
++        let (_t, store) = store();
++        fs::create_dir(store.audio_dir()).unwrap();
++        let days = [1, 2, 3, 4].map(|d| entry_on(2026, 11, d, 9, "x"));
++        let twin = entry_on(2026, 11, 4, 10, "y");
++        for e in days.iter().chain([&twin]) {
++            store.append(e).unwrap();
++            fs::write(store.audio_path(&e.id), "sound").unwrap();
++        }
++        let name = |e: &HistoryEntry| format!("{}.flac", e.id);
++
++        store.delete(&twin.id).unwrap().unwrap();
++        assert_eq!(sounds(&store), days.each_ref().map(name));
++        // Keeps two days, 3 and 4.
++        store.prune(2, date(2026, 11, 4)).unwrap();
++        assert_eq!(sounds(&store), [name(&days[2]), name(&days[3])]);
++        store.clear(Some(date(2026, 11, 4))).unwrap();
++        assert_eq!(sounds(&store), [name(&days[3])]);
++        store.clear(None).unwrap();
++        assert!(sounds(&store).is_empty());
++    }
++
++    #[test]
++    fn an_entry_stays_when_its_sound_cannot_be_removed() {
++        let (_t, store) = store();
++        let e = entry_on(2026, 11, 14, 9, "x");
++        store.append(&e).unwrap();
++        // A directory in its place: remove_file fails, also for root.
++        fs::create_dir_all(store.audio_path(&e.id)).unwrap();
++        assert!(store.delete(&e.id).is_err());
++        assert!(store.find(&e.id).unwrap().is_some());
++    }
++
++    #[test]
++    fn prune_removes_strays_even_when_history_is_kept_forever() {
++        let (_t, store) = store();
++        fs::create_dir(store.audio_dir()).unwrap();
++        let kept = entry_on(2026, 11, 14, 9, "x");
++        store.append(&kept).unwrap();
++        // An entry of a newer schema this build cannot parse.
++        let newer = "20261114-100000-abcdef";
++        let mut day = create_private(&store.dir().join("2026-11-14.jsonl"), true).unwrap();
++        writeln!(day, "{{\"id\":\"{newer}\",\"ts_start\":7}}").unwrap();
++        let mine = "notes.txt".to_string();
++        for name in [
++            format!("{}.flac", kept.id),
++            format!("{newer}.flac"),
++            "20261114-110000-aaaaaa.flac".into(),
++            "20200101-110000-aaaaaa.flac".into(),
++            ".tmp-crashed".into(),
++            mine.clone(),
++        ] {
++            fs::write(store.audio_dir().join(name), "sound").unwrap();
++        }
++        store.prune(0, date(2026, 11, 14)).unwrap();
++        assert_eq!(
++            sounds(&store),
++            [format!("{}.flac", kept.id), format!("{newer}.flac"), mine]
++        );
++    }
+ }
+diff --git a/src/output/fallback.rs b/src/output/fallback.rs
+index 4a49865..29256e9 100644
+--- a/src/output/fallback.rs
++++ b/src/output/fallback.rs
+@@ -248,7 +248,7 @@ pub fn fallback_notice(report: &OutputReport, env: &FixEnv) -> Option<Notice> {
+ /// What the failure notification says in place of the text and its file when
+ /// `[output] keep_undelivered_text` is off.
+ const NOT_KEPT_LINE: &str = "The text was not kept, because [output] keep_undelivered_text \
+-     is off. To turn saving back on: voxtype config set output.keep_undelivered_text true";
++     is off, or history is paused or off. To turn saving back on: voxtype config set output.keep_undelivered_text true";
+ 
+ /// What became of a transcription no output method could deliver.
+ #[derive(Debug, Clone, PartialEq, Eq)]
+diff --git a/tests/config_symlink.rs b/tests/config_symlink.rs
+index f8712d5..ca0d556 100644
+--- a/tests/config_symlink.rs
++++ b/tests/config_symlink.rs
+@@ -192,3 +192,59 @@ fn a_dangling_link_is_the_users_config_even_with_a_system_config() {
+     );
+     std::fs::set_permissions(&etc, std::fs::Permissions::from_mode(0o755)).unwrap();
+ }
++
++/// NixOS and Home Manager link the config into a read-only store. Pausing
++/// must work there all the same, and outlive a switch to another file.
++#[test]
++fn pausing_works_when_the_config_is_a_link_to_a_read_only_file() {
++    let stowed = Stowed::new("[history]\nenabled = true\n");
++    let store = stowed.target.parent().unwrap();
++    let read_only = |yes: bool| {
++        let mode = if yes { 0o555 } else { 0o755 };
++        std::fs::set_permissions(store, std::fs::Permissions::from_mode(mode)).unwrap();
++    };
++    let paused = || {
++        voxtype_json(&stowed, &["history", "status", "--json"])["paused"]
++            .as_bool()
++            .unwrap()
++    };
++    read_only(true);
++    if std::fs::write(store.join("probe"), "").is_ok() {
++        read_only(false);
++        eprintln!("skipping: running as root");
++        return;
++    }
++    stowed.run(None, &["history", "resume"]);
++    assert!(!paused());
++    stowed.run(None, &["history", "pause"]);
++    assert!(paused());
++    stowed.run(None, &["history", "pause"]);
++
++    // A system switch: the link names another file.
++    read_only(false);
++    let next = store.join("next.toml");
++    std::fs::write(&next, "[history]\nenabled = true\nretention_days = 9\n").unwrap();
++    std::fs::remove_file(&stowed.link).unwrap();
++    symlink(&next, &stowed.link).unwrap();
++    read_only(true);
++    assert!(paused());
++
++    stowed.run(None, &["history", "resume"]);
++    assert!(!paused());
++    read_only(false);
++    assert!(!std::fs::read_to_string(&next).unwrap().contains("paused"));
++}
++
++fn voxtype_json(stowed: &Stowed, args: &[&str]) -> serde_json::Value {
++    let output = Command::new(env!("CARGO_BIN_EXE_voxtype"))
++        .env_clear()
++        .env("HOME", stowed.root.path())
++        .env("XDG_CONFIG_HOME", stowed.root.path().join("config"))
++        .env("XDG_DATA_HOME", stowed.root.path().join("data"))
++        .env("XDG_RUNTIME_DIR", stowed.root.path().join("runtime"))
++        .env("PATH", "")
++        .args(args)
++        .output()
++        .unwrap();
++    serde_json::from_slice(&output.stdout).unwrap()
++}

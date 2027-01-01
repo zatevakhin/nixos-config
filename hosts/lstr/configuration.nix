@@ -38,12 +38,17 @@
       # Link system SQLite in the Vulkan binaries, not the outer PATH wrapper.
       unwrapped = vt.voxtype-vulkan-unwrapped.overrideAttrs (old: {
         buildInputs = old.buildInputs ++ [pkgs-unstable.sqlite];
+        # history.retain_audio, and `history pause` with a config in the Nix store.
+        patches = (old.patches or []) ++ [./voxtype-history-audio.patch];
+        nativeCheckInputs = old.nativeCheckInputs ++ [pkgs-unstable.ffmpeg-headless];
       });
     in
       vt.vulkan.overrideAttrs {paths = [unwrapped];};
     home-manager.users.${username} = {
       # Run Cohere's transcribe.cpp worker on the GPU; fail loudly instead of falling back to CPU.
       programs.voxtype.settings.cohere.gguf_backend = "vulkan";
+      # Keep the sound of each dictation as long as its text; needs the patch above.
+      programs.voxtype.settings.history.retain_audio = true;
       # Filter Vulkan to the discrete GPU rather than the integrated Radeon.
       # VOXTYPE_VULKAN_DEVICE only applies to Whisper; the GGUF worker that runs Cohere
       # inherits the loader filter it would set (VK_LOADER_DRIVERS_SELECT) directly.
